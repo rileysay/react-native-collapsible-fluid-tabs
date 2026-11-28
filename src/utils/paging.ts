@@ -75,27 +75,14 @@ export function rubberBand(
  * position. With `stretch`, overscroll (negative scrollY) pushes the header
  * down; otherwise overscroll is ignored and the header only collapses upward.
  */
-/** Scroll distance over which the collapsible header may collapse. */
-export function getHeaderCollapseRange(
-  headerHeight: number,
-  minHeaderHeight: number = 0
-): number {
-  'worklet';
-  const h = Math.max(0, headerHeight);
-  const min = Math.min(Math.max(0, minHeaderHeight), h);
-  return h - min;
-}
-
 export function collapseTranslateY(
   scrollY: number,
   headerHeight: number,
-  stretch: boolean,
-  minHeaderHeight: number = 0
+  stretch: boolean
 ): number {
   'worklet';
   if (scrollY < 0) return stretch ? -scrollY : 0;
-  const range = getHeaderCollapseRange(headerHeight, minHeaderHeight);
-  return -Math.min(scrollY, range);
+  return -Math.min(scrollY, headerHeight);
 }
 
 type ScrollOffsetFallback = number | { value: number };

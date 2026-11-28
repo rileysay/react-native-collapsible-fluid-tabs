@@ -30,6 +30,7 @@ type CustomPullOptions = {
   directionConfig: DirectionConfig;
   headerScroll?: HeaderScroll;
   headerScrollEnabled?: boolean;
+  nativeHeaderPull?: boolean;
   containsHeaderTouch?: (y: number) => boolean;
   usesCustomPullSV: SharedValue<boolean>;
   activeIndex: SharedValue<number>;
@@ -50,6 +51,7 @@ export function useCustomPullGesture({
   directionConfig,
   headerScroll,
   headerScrollEnabled = false,
+  nativeHeaderPull = false,
   containsHeaderTouch,
   usesCustomPullSV,
   activeIndex,
@@ -148,15 +150,13 @@ export function useCustomPullGesture({
         testID: 'fluid-tabs-vertical',
         manualActivation: true,
         ...pullDirection,
-        // Attached at the container root, so the pull can start anywhere on the
-        // page or its chrome (tab bar, header) — except the pinned bar, which is
-        // fixed navigation and must not drive the pull.
-        hitSlop: { top: -pinnedTotal },
+        // iOS stretch can start on pinned chrome too; the chrome stays pinned.
+        hitSlop: { top: nativeHeaderPull ? 0 : -pinnedTotal },
         simultaneousWith: nativeListGestures,
         onTouchesDown: (e) => {
           'worklet';
           if (e.allTouches.length === 1) {
-            headerScroll?.cancel();
+            headerScroll?.cancel(true, true);
             touchIndex.value = activeIndex.value;
             const touch = e.allTouches[0]!;
             headerTouch.value =
@@ -172,6 +172,8 @@ export function useCustomPullGesture({
           releaseVelocity.value = 0;
           const index = clampTabIndex(activeIndex.value, tabCount);
           if (headerTouch.value && headerScroll) {
+            // Catch a returning pull at its current position before canceling navigation.
+            headerScroll.cancel(false);
             cancelScrollToTop();
             if (!headerScroll.begin()) {
               GestureStateManager.fail(e.handlerTag);
@@ -183,7 +185,7 @@ export function useCustomPullGesture({
             // used to distinguish a vertical drag from a tap or page swipe.
             headerLastTranslation.value = e.translationY;
             headerRawOffset.value =
-              usesCustomPullSV.value && scrollY.value < 0
+              (usesCustomPullSV.value || nativeHeaderPull) && scrollY.value < 0
                 ? scrollY.value / PULL_RESISTANCE
                 : headerScroll.offset.value;
             isPulling.value = headerRawOffset.value < 0;
@@ -228,9 +230,16 @@ export function useCustomPullGesture({
               headerScroll.maxOffset(),
               headerRawOffset.value - delta
             );
-            headerRawOffset.value = usesCustomPullSV.value
+            headerRawOffset.value = usesCustomPullSV.value || nativeHeaderPull
               ? raw
               : Math.max(0, raw);
+            if (nativeHeaderPull) {
+              // iOS already moves the content for a native negative offset.
+              // Keep pager translation and Android's synthetic pull disabled.
+              isPulling.value = false;
+              headerScroll.move(raw < 0 ? raw * PULL_RESISTANCE : raw);
+              return;
+            }
             if (headerRawOffset.value < 0) {
               isPulling.value = true;
               cancelAnimation(scrollY);
@@ -283,6 +292,37 @@ export function useCustomPullGesture({
               return;
             if (!headerScrollEnabled || !headerScroll.canScroll()) {
               cancelHeaderDrag();
+              return;
+            }
+            if (nativeHeaderPull && headerScroll.offset.value < 0) {
+              const index = pullStartIndex.value;
+              const release = resolvePullRelease({
+                canceled: e.canceled,
+                validPull: index === activeIndex.value,
+                pulled: Math.max(0, -headerScroll.offset.value),
+                startedRefreshing: pullStartedRefreshing.value,
+                state: refreshStates.value[index],
+              });
+              isPulling.value = false;
+              // Programmatic scrollTo reveals the native spinner but cannot fire
+              // its valueChanged event. Trigger once, after releasing the offset.
+              headerScroll.finish(
+                0,
+                release === 'refresh' ? () => {
+                  'worklet';
+                  const state = refreshStates.value[index];
+                  if (
+                    activeIndex.value !== index ||
+                    !state?.canRefresh ||
+                    state.refreshing ||
+                    state.pending
+                  ) return;
+                  const next = [...refreshStates.value];
+                  next[index] = { ...state, pending: true };
+                  refreshStates.value = next;
+                  scheduleOnRN(triggerActiveRefresh, index);
+                } : undefined
+              );
               return;
             }
             headerScroll.finish(
@@ -340,6 +380,7 @@ export function useCustomPullGesture({
         containsHeaderTouch,
         headerScroll,
         headerScrollEnabled,
+        nativeHeaderPull,
         headerTouch,
         headerDragging,
         headerRawOffset,

@@ -1,5 +1,6 @@
-﻿import React, { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
-import { Platform, ScrollView as RNScrollView, View } from 'react-native';
+﻿import { HeaderSpacer } from './InitialLayout';
+import React, { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
+import { Platform, View } from 'react-native';
 import type { FlashListProps, FlashListRef } from '@shopify/flash-list';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
@@ -10,6 +11,8 @@ import { renderListComponent } from '../utils/renderListComponent';
 import { useAutoRefreshControl } from './useAutoRefreshControl';
 import { useTrackedScrollRef } from './useTrackedScrollRef';
 import { useListScrollMetrics } from './useListScrollMetrics';
+import { NativeChromeScrollView } from './NativeChrome';
+import { SingleHeaderPage } from './SingleHeader';
 
 // On web the browser scroll view should stay a plain DOM scroller; wrapping it
 // in a Native GestureDetector steals horizontal pointer drags from the pager.
@@ -122,7 +125,7 @@ function TabsFlashListInner<T>(
   const ListHeaderComponent = useMemo(
     () => (
       <>
-        <Animated.View style={headerSpacerStyle} />
+        <HeaderSpacer style={headerSpacerStyle} />
         {renderListComponent(userListHeader)}
       </>
     ),
@@ -177,12 +180,12 @@ function TabsFlashListInner<T>(
           },
           [flashScrollRef]
         );
-        const scrollView = <RNScrollView {...scrollProps} ref={setRef} />;
+        const scrollView = <NativeChromeScrollView {...scrollProps} ref={setRef} />;
 
         if (USE_DIRECT_WEB_SCROLL) return scrollView;
 
         return (
-          <ListDetector gesture={nativeGesture}>{scrollView}</ListDetector>
+          <SingleHeaderPage><ListDetector gesture={nativeGesture}>{scrollView}</ListDetector></SingleHeaderPage>
         );
       },
     [nativeGesture, listRef]
@@ -201,6 +204,7 @@ function TabsFlashListInner<T>(
       {...(onMomentumScrollEnd ? { onMomentumScrollEnd } : {})}
       scrollEventThrottle={1}
       {...scrollMetrics}
+      scrollToOverflowEnabled={props.scrollToOverflowEnabled ?? (Platform.OS === 'ios' && ctx.pullDownBehavior === 'stretch')}
       overScrollMode={props.overScrollMode ?? 'never'}
       directionalLockEnabled={props.directionalLockEnabled ?? true}
       nestedScrollEnabled={props.nestedScrollEnabled ?? true}

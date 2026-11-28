@@ -1,3 +1,4 @@
+import { HeaderSpacer } from './InitialLayout';
 import React, { forwardRef, useImperativeHandle } from 'react';
 import {
   Platform,
@@ -13,6 +14,8 @@ import { FOOTER_GAP } from '../constants';
 import { useAutoRefreshControl } from './useAutoRefreshControl';
 import { useTrackedScrollRef } from './useTrackedScrollRef';
 import { useListScrollMetrics } from './useListScrollMetrics';
+import { NativeChrome } from './NativeChrome';
+import { SingleHeaderPage } from './SingleHeader';
 
 // On web the browser scroll view should stay a plain DOM scroller; wrapping it
 // in a Native GestureDetector steals horizontal pointer drags from the pager.
@@ -104,6 +107,7 @@ export const ScrollView: React.ForwardRefExoticComponent<
     const scrollView = (
       <AnimatedScrollView
         {...scrollProps}
+        removeClippedSubviews={Platform.OS === 'ios' ? false : scrollProps.removeClippedSubviews}
         ref={trackedRef}
         refreshControl={refreshControl}
         onScroll={scrollHandler}
@@ -112,7 +116,8 @@ export const ScrollView: React.ForwardRefExoticComponent<
         {...(onMomentumScrollEnd ? { onMomentumScrollEnd } : {})}
         scrollEventThrottle={1}
         {...scrollMetrics}
-        overScrollMode={props.overScrollMode ?? 'never'}
+        scrollToOverflowEnabled={props.scrollToOverflowEnabled ?? (Platform.OS === 'ios' && ctx.pullDownBehavior === 'stretch')}
+      overScrollMode={props.overScrollMode ?? 'never'}
         directionalLockEnabled={props.directionalLockEnabled ?? true}
         nestedScrollEnabled={props.nestedScrollEnabled ?? true}
         showsVerticalScrollIndicator={
@@ -123,14 +128,15 @@ export const ScrollView: React.ForwardRefExoticComponent<
           (childIndex) => childIndex + 1
         )}
       >
-        <Animated.View style={headerSpacerStyle} />
+        <HeaderSpacer style={headerSpacerStyle} />
         {props.children}
         <View style={{ height: footerSpacerHeight }} />
+        <NativeChrome />
       </AnimatedScrollView>
     );
 
     if (USE_DIRECT_WEB_SCROLL) return scrollView;
 
-    return <ListDetector gesture={nativeGesture}>{scrollView}</ListDetector>;
+    return <SingleHeaderPage><ListDetector gesture={nativeGesture}>{scrollView}</ListDetector></SingleHeaderPage>;
   }
 );

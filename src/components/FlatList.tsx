@@ -1,3 +1,4 @@
+import { HeaderSpacer } from './InitialLayout';
 import React, {
   forwardRef,
   useLayoutEffect,
@@ -22,6 +23,8 @@ import { renderListComponent } from '../utils/renderListComponent';
 import { useAutoRefreshControl } from './useAutoRefreshControl';
 import { useTrackedScrollRef } from './useTrackedScrollRef';
 import { useListScrollMetrics } from './useListScrollMetrics';
+import { useNativeChromeScrollComponent } from './NativeChrome';
+import { SINGLE_HEADER_NATIVE_SUPPORTED, useSingleHeaderScrollComponent } from './SingleHeader';
 
 // On web the browser scroll view should stay a plain DOM scroller; wrapping it
 // in a Native GestureDetector steals horizontal pointer drags from the pager.
@@ -113,7 +116,7 @@ function TabsFlatListInner<T>(
   const ListHeaderComponent = useMemo(
     () => (
       <>
-        <Animated.View style={headerSpacerStyle} />
+        <HeaderSpacer style={headerSpacerStyle} />
         {renderListComponent(userListHeader)}
       </>
     ),
@@ -132,12 +135,15 @@ function TabsFlatListInner<T>(
 
   const minHeight = minContentHeight ?? minPageContentHeight;
   const contentContainerStyle = [{ minHeight }, props.contentContainerStyle];
+  const renderScrollComponent = useSingleHeaderScrollComponent(useNativeChromeScrollComponent(listProps.renderScrollComponent), nativeGesture);
   const AnimatedFlatList =
     Animated.FlatList as unknown as React.ComponentType<any>;
 
   const list = (
     <AnimatedFlatList
       {...listProps}
+      renderScrollComponent={renderScrollComponent}
+      removeClippedSubviews={Platform.OS === 'ios' ? false : listProps.removeClippedSubviews}
       ref={trackedRef}
       refreshControl={refreshControl}
       // The animated event manager follows inner native view replacements.
@@ -149,6 +155,7 @@ function TabsFlatListInner<T>(
       {...(onMomentumScrollEnd ? { onMomentumScrollEnd } : {})}
       scrollEventThrottle={1}
       {...scrollMetrics}
+      scrollToOverflowEnabled={props.scrollToOverflowEnabled ?? (Platform.OS === 'ios' && ctx.pullDownBehavior === 'stretch')}
       overScrollMode={props.overScrollMode ?? 'never'}
       directionalLockEnabled={props.directionalLockEnabled ?? true}
       nestedScrollEnabled={props.nestedScrollEnabled ?? true}
@@ -159,7 +166,7 @@ function TabsFlatListInner<T>(
     />
   );
 
-  if (USE_DIRECT_WEB_SCROLL) return list;
+  if (USE_DIRECT_WEB_SCROLL || SINGLE_HEADER_NATIVE_SUPPORTED) return list;
 
   return <ListDetector gesture={nativeGesture}>{list}</ListDetector>;
 }

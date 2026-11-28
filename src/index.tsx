@@ -37,6 +37,7 @@ export {
   DefaultTabBar,
 };
 export { useTabsContext, useTabIndex } from './context';
+export { useInitialLayoutReady } from './components/InitialLayout';
 export { useCollapsibleHeader } from './hooks';
 export type { CollapsibleHeader } from './hooks';
 
