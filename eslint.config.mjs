@@ -29,6 +29,7 @@ export default defineConfig([
       'lib/',
       'docs/',
       'example/dist/',
+      'example/.expo/',
       'example/android/',
       'example/ios/',
     ],
