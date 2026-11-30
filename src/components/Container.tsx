@@ -2,6 +2,7 @@ import {
   forwardRef,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -35,6 +36,7 @@ import Animated, {
   useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withSpring,
@@ -50,12 +52,20 @@ import { TabIndexContext, TabsContext } from '../context';
 import { extractTabs, type ExtractedTab } from '../utils/children';
 import { PULL_HOLD_OFFSET, type RefreshTabState } from '../utils/refresh';
 import {
+  DEFAULT_SWIPE_ACTIVATION,
+  DEFAULT_SWIPE_DIRECTION_RATIO,
+  DEFAULT_SWIPE_FAIL,
+  glideYieldsToScroll,
+} from '../utils/gestureDirection';
+import {
   clampTabIndex,
   collapseTranslateY,
   getHeaderCollapseRange,
   getHeaderScrollOffset,
+  releaseTravel,
   resolveSnapIndex,
   rubberBand,
+  touchCentreShift,
 } from '../utils/paging';
 import type {
   ContainerProps,
@@ -65,8 +75,12 @@ import type {
 } from '../types';
 import { DefaultTabBar } from './DefaultTabBar';
 import { NativeChromeContext } from './NativeChrome';
-import { InitialLayoutContext, InitialLayoutReadyContext, useInitialLayout } from './InitialLayout';
-import { SINGLE_HEADER_NATIVE_SUPPORTED, SingleHeaderHost } from './SingleHeader';
+import {
+  InitialLayoutContext,
+  InitialLayoutReadyContext,
+  useInitialLayout,
+} from './InitialLayout';
+import { isNativeHeaderScrollEnabled, SingleHeaderHost } from './SingleHeader';
 import { useCustomPullGesture } from './useCustomPullGesture';
 import { useDirectionalPan } from './useDirectionalPan';
 import { useHeaderScroll, type HeaderScroll } from './useHeaderScroll';
@@ -77,11 +91,6 @@ import {
   INITIAL_SCROLL_METRICS,
   type ListScrollMetrics,
 } from '../utils/scrollMetrics';
-import {
-  DEFAULT_SWIPE_ACTIVATION,
-  DEFAULT_SWIPE_FAIL,
-  DEFAULT_SWIPE_DIRECTION_RATIO,
-} from '../utils/gestureDirection';
 
 const DEFAULT_TAB_BAR_HEIGHT = 56;
 
@@ -91,8 +100,9 @@ const DEFAULT_TAB_BAR_HEIGHT = 56;
 // Web attaches the pager to the stationary viewport and leaves list scrollers
 // without a Native detector so their pointer drags can reach the pager.
 const IS_WEB = Platform.OS === 'web';
-// Width of the left-edge zone where the tab pan gesture refuses to activate,
-// leaving room for iOS edge-swipe-back / Android gesture-nav.
+// Default width of the left-edge zone where the tab pan gesture refuses to
+// activate, leaving room for iOS edge-swipe-back / Android gesture-nav. The
+// swipeEdgeMargin prop replaces it.
 const EDGE_SWIPE_MARGIN = 20;
 // iOS and Android let the native ScrollView catch its own momentum, including
 // touches on iOS chrome. Web still needs an explicit stop command.
@@ -111,6 +121,98 @@ const DEFAULT_SPRING: Required<NonNullable<ContainerProps['springConfig']>> = {
   mass: 1,
   overshootClamping: true,
 };
+
+// The settle after a swipe, fitted to how the page was let go. The spring
+// above, taking over from a fast flick with little of the way left, brakes
+// hardest in the very first frame, just after the finger was still speeding
+// the page up, and some flicks it stops dead at the end. A critically damped
+// spring whose frequency is 2 × speed / distance left takes the page over at
+// the finger's speed without braking, slows it smoothly and never passes where
+// it stops. It is never softer than the spring above, so a slow release moves
+// as before. It is never stiffer than MAX_SETTLE_OMEGA, which only touches
+// settles over in two to four frames anyway, as a bound on a glitch in the
+// reported speed.
+//
+// Reanimated ends a spring once its energy is a set share of what it started
+// with, which for a settle across the page leaves it running, out of sight,
+// for up to most of a second after the page looks still. While it runs the
+// pager counts as paging. So the share is set to end it once the page is
+// within SETTLE_DONE_WITHIN of where it stops, the last of that a step too
+// small to see.
+//
+// A spring set by duration, or one that bounces, is used as given.
+const MAX_SETTLE_OMEGA = 120;
+const SETTLE_DONE_WITHIN = 0.1;
+// How much of the finger's movement the page follows past the first or last
+// page: rubberBand's resistance (utils/paging), which onUpdate uses.
+const RUBBER_BAND_RESISTANCE = 0.3;
+// How near the page it is settling on a page counts as there already: a finger
+// landing on it does not stop it (see onTouchesDown), and a swipe takes it as
+// one at rest (see onActivate). Stopping a page this close and letting it go
+// again showed as a hitch of a point or two after each short drag that sprang
+// back.
+const SETTLED_WITHIN = 4;
+
+type PagerSpring = Required<NonNullable<ContainerProps['springConfig']>>;
+type SettleSpring = PagerSpring & { energyThreshold?: number };
+
+/**
+ * The spring for one settle. `distance` is how far the page has to go to where
+ * it stops (target minus position) and `velocity` how fast it was let go, in
+ * points per second, both along translateX.
+ */
+function fitSettleSpring(
+  spring: PagerSpring,
+  distance: number,
+  velocity: number
+): SettleSpring {
+  'worklet';
+  // springConfig's type offers neither of these, but withSpring takes both,
+  // and nothing stops a caller passing them through.
+  const { duration, dampingRatio } = spring as {
+    duration?: number;
+    dampingRatio?: number;
+  };
+  if (duration || dampingRatio) return spring;
+  const mass = spring.mass ?? 1;
+  const omega0 = Math.sqrt(spring.stiffness / mass);
+  if (!(spring.damping >= 2 * omega0 * mass)) return spring;
+  let fitted = spring;
+  // Speed pointing away from where the page settles is dropped by Reanimated,
+  // so only speed toward it is fitted to.
+  if (distance * velocity > 0) {
+    const omega = Math.min(
+      Math.max((2 * Math.abs(velocity)) / Math.abs(distance), omega0),
+      MAX_SETTLE_OMEGA
+    );
+    if (omega > omega0) {
+      fitted = {
+        ...spring,
+        mass: 1,
+        stiffness: omega * omega,
+        // Reanimated runs any damping ratio of 1 or more with one formula, in
+        // which only the frequency counts. A hair over 1 keeps rounding from
+        // tipping it into the formula that bounces.
+        damping: 2.002 * omega,
+      };
+    }
+  }
+  // The energy Reanimated starts from, with the same speed it is given, and
+  // the energy of a page at rest SETTLE_DONE_WITHIN short of where it stops.
+  // Reanimated ends the spring once what is left, in moving and in distance
+  // together, is no more than that, so the page is then within that distance.
+  const k = fitted.stiffness;
+  const m = fitted.mass ?? 1;
+  const start = 0.5 * k * distance * distance + 0.5 * m * velocity * velocity;
+  if (!(start > 0)) return fitted;
+  return {
+    ...fitted,
+    energyThreshold: Math.max(
+      6e-9,
+      (0.5 * k * SETTLE_DONE_WITHIN * SETTLE_DONE_WITHIN) / start
+    ),
+  };
+}
 
 // Timed (non-spring) snap used for programmatic tab changes (tap / imperative
 // setIndex): a base duration plus a per-page increment, so jumping across more
@@ -399,7 +501,13 @@ function usePagerListState({
       'worklet';
       const metrics = listScrollMetrics[index]!.value;
       if (metrics.viewportHeight > 0 && metrics.contentHeight > 0) {
-        target = Math.max(0, Math.min(Math.max(0, metrics.contentHeight - metrics.viewportHeight), target));
+        target = Math.max(
+          0,
+          Math.min(
+            Math.max(0, metrics.contentHeight - metrics.viewportHeight),
+            target
+          )
+        );
       }
       const pending = pendingScrollY[index]!;
       const applied =
@@ -433,8 +541,15 @@ function usePagerListState({
     const y = perPageScrollY[i];
     const metrics = listScrollMetrics[i]?.value;
     if (!ref || !y || !metrics) return;
-    const currentOffset = scrollToTopIndex.value === i ? scrollToTopOffset.value : y.value;
-    const target = Math.max(0, Math.min(Math.max(0, metrics.contentHeight - metrics.viewportHeight), currentOffset));
+    const currentOffset =
+      scrollToTopIndex.value === i ? scrollToTopOffset.value : y.value;
+    const target = Math.max(
+      0,
+      Math.min(
+        Math.max(0, metrics.contentHeight - metrics.viewportHeight),
+        currentOffset
+      )
+    );
     if (stopScrollAtOffset(ref, listMounted[i], target)) {
       y.value = target;
       scrollY.value = target;
@@ -574,6 +689,9 @@ function usePagerGestures({
   refreshingHold,
   refreshStates,
   triggerActiveRefresh,
+  canSwipe,
+  parentPagerPan,
+  parentPagerPanning,
 }: {
   swipeEnabled: boolean;
   swipeActivationDistance: number;
@@ -581,7 +699,7 @@ function usePagerGestures({
   swipeDirectionRatio: number;
   headerScrollEnabled: boolean;
   headerScroll: HeaderScroll;
-  pagerPanHitSlop: { left: number; top?: number };
+  pagerPanHitSlop: { left?: number; top?: number };
   swipeGestureTopInset: ContainerProps['swipeGestureTopInset'];
   tabBarHeight: number;
   headerHeight: SharedValue<number>;
@@ -614,6 +732,9 @@ function usePagerGestures({
   refreshingHold: SharedValue<boolean>;
   refreshStates: SharedValue<RefreshTabState[]>;
   triggerActiveRefresh: (index: number) => void;
+  canSwipe?: ContainerProps['canSwipe'];
+  parentPagerPan?: { handlerTag: number } | null;
+  parentPagerPanning?: SharedValue<boolean> | null;
 }) {
   const directionConfig = useMemo(
     () => ({
@@ -629,7 +750,133 @@ function usePagerGestures({
     }),
     [swipeActivationDistance, swipeFailDistance, swipeDirectionRatio]
   );
-  const pagerDirection = useDirectionalPan('horizontal', directionConfig);
+  // canSwipe can hand a sideways swipe to another pager. It is asked once the
+  // swipe is seen to be sideways. A list of this pager's that was still gliding
+  // when the finger came down stops where it is, as it does when this pager
+  // takes the swipe itself. Given canSwipe, a pager in a page of another
+  // recognizes alongside it (see simultaneousWith below), so while that pager
+  // is already moving a swipe, as when a second finger lands, this one takes
+  // no swipe of its own.
+  const canPage = useCallback(
+    (_dy: number, dx: number, touchStartX: number) => {
+      'worklet';
+      if (parentPagerPanning && parentPagerPanning.value) return false;
+      if (
+        !canSwipe ||
+        canSwipe({
+          translationX: dx,
+          startX: touchStartX,
+        })
+      ) {
+        return true;
+      }
+      if (grabCatch.value) {
+        grabCatch.value = false;
+        freezeLists();
+      }
+      return false;
+    },
+    [canSwipe, grabCatch, freezeLists, parentPagerPanning]
+  );
+  // True while a page that was still settling is stopped under a finger that
+  // has not swiped it yet (see onTouchesDown). releaseHeldPage lets it go on
+  // to the page it was going to: when the touch is turned down, as a tap, a
+  // scroll, or a swipe for another pager, and when the touch ends. From a
+  // standstill, so with the spring as given, ended as fitSettleSpring ends
+  // it. Something else may have put the page in place meanwhile, a tab press
+  // or a new width, and then there is nothing to do.
+  const heldPage = useSharedValue(false);
+  const releaseHeldPage = useCallback(() => {
+    'worklet';
+    if (!heldPage.value) return;
+    heldPage.value = false;
+    if (isPanning.value || !nativePaging.value) return;
+    const index = activeIndex.value;
+    const target = -index * pageWidth.value;
+    if (reduceMotionSV.value) {
+      translateX.value = target;
+      syncLists(index);
+      nativePaging.value = false;
+      return;
+    }
+    translateX.value = withSpring(
+      target,
+      fitSettleSpring(spring, target - translateX.value, 0),
+      (finished) => {
+        if (!finished) return;
+        // As a tab press does when its slide ends, which this may have replaced.
+        syncLists(index);
+        nativePaging.value = false;
+      }
+    );
+  }, [
+    heldPage,
+    isPanning,
+    nativePaging,
+    activeIndex,
+    pageWidth,
+    reduceMotionSV,
+    translateX,
+    spring,
+    syncLists,
+  ]);
+  // A touch that landed on one of this pager's lists while it was still
+  // gliding is left to the list much sooner than one on a list at rest (see
+  // glideYieldsToScroll). The list waits for this pager to turn the touch
+  // down, and it stopped gliding the moment the finger came down, so until
+  // then it sits still under a finger that is already scrolling it. grabCatch
+  // is set at touch-down for such a touch; momentumActive is cleared there,
+  // so it cannot be asked here.
+  //
+  // In a pager inside a page of another pager, the list waits for that pager
+  // too (see requireToFail below). That one has no list of its own gliding
+  // there, so it would hold the touch for the usual 10 to 20 points, and the
+  // list would sit still for those as well. So the touch is turned down for
+  // it here too, but only where that cannot cost it a swipe: when the touch
+  // is clearly up or down so far (ratio), or when, from where it came down,
+  // this pager takes a sideways swipe either way (canSwipe), so the other
+  // could not have one. A touch that only leans up or down may still turn
+  // into a swipe for the other pager, so that pager goes on judging it by its
+  // own rule. Nor is it turned down while that pager is already moving a
+  // swipe (pagerPanning), which would undo it.
+  const parentPagerTag = parentPagerPan?.handlerTag;
+  // Whether this pager recognizes alongside the one it sits in a page of (see
+  // simultaneousWith below): only when it has a canSwipe to say which of the
+  // two a swipe is for.
+  const recognizesWithParent = parentPagerTag != null && canSwipe != null;
+  const yieldToGlide = useCallback(
+    (dx: number, dy: number, touchStartX: number) => {
+      'worklet';
+      if (!grabCatch.value || !glideYieldsToScroll(dx, dy, directionConfig)) {
+        return false;
+      }
+      if (
+        parentPagerTag != null &&
+        !(parentPagerPanning && parentPagerPanning.value) &&
+        (Math.abs(dy) >= Math.abs(dx) * directionConfig.ratio ||
+          !canSwipe ||
+          (canSwipe({
+            translationX: 1,
+            startX: touchStartX,
+          }) &&
+            canSwipe({
+              translationX: -1,
+              startX: touchStartX,
+            })))
+      ) {
+        GestureStateManager.fail(parentPagerTag);
+      }
+      return true;
+    },
+    [grabCatch, directionConfig, parentPagerTag, parentPagerPanning, canSwipe]
+  );
+  const pagerDirection = useDirectionalPan(
+    'horizontal',
+    directionConfig,
+    canPage,
+    releaseHeldPage,
+    yieldToGlide
+  );
   const containsHeaderTouch = useCallback(
     (y: number) => {
       'worklet';
@@ -651,7 +898,10 @@ function usePagerGestures({
           pullDownBehavior === 'stretch',
           minHeaderHeight
         );
-      const top = Platform.OS === 'ios' && pullDownBehavior === 'stretch' ? 0 : pinnedTotal;
+      const top =
+        Platform.OS === 'ios' && pullDownBehavior === 'stretch'
+          ? 0
+          : pinnedTotal;
       return y >= top && y < bottom;
     },
     [
@@ -669,6 +919,17 @@ function usePagerGestures({
     ]
   );
 
+  // Whether the swipe caught a page that was still moving (see onActivate),
+  // and which page it was springing back to, if it was caught past the first
+  // or last page, -1 otherwise. Then where on the screen the finger came down,
+  // where it was when the swipe took hold, where it was last, and how many
+  // fingers were down then (see onUpdate).
+  const caughtPage = useSharedValue(false);
+  const catchEdge = useSharedValue(-1);
+  const fingerDownX = useSharedValue(0);
+  const fingerAnchorX = useSharedValue(0);
+  const lastFingerX = useSharedValue(0);
+  const fingerPointers = useSharedValue(1);
   // Memoize the hook input so unrelated React renders do not re-register its
   // native configuration and callbacks. Threshold changes still update it.
   const pagerPanGesture = usePanGesture(
@@ -677,6 +938,32 @@ function usePagerGestures({
         enabled: swipeEnabled,
         testID: 'fluid-tabs-pager',
         manualActivation: true,
+        // A pager in a page of another, given canSwipe, recognizes alongside
+        // it. Both see every touch, and the two pagers' canSwipe make sure
+        // only one of them takes a swipe. Left to iOS to keep apart, the outer
+        // pager lost swipes that started on a Gesture Handler button: when the
+        // inner pager turned such a touch down first, the outer one got
+        // nothing more of it, and when it took hold first, it did not move
+        // until the finger lifted. Gesture Handler makes the relation hold
+        // both ways, so it is only given here. The parent is named by its
+        // handler tag, which stays the same; its gesture object is new
+        // whenever its context is.
+        //
+        // Without canSwipe nothing says which pager a swipe is for, and both
+        // would take every one. So the two are left for Gesture Handler to
+        // keep apart, and only the first to recognize a touch takes it.
+        ...(recognizesWithParent
+          ? {
+              simultaneousWith: {
+                handlerTag: parentPagerTag,
+                gestureRelations: {
+                  simultaneousHandlers: [],
+                },
+              } as unknown as NonNullable<
+                Parameters<typeof usePanGesture>[0]
+              >['simultaneousWith'],
+            }
+          : null),
         ...pagerDirection,
         hitSlop: pagerPanHitSlop,
         onTouchesDown: (e) => {
@@ -709,6 +996,42 @@ function usePagerGestures({
               return;
             }
           }
+          if (e.allTouches.length === 1 && !isPanning.value) {
+            // Where the finger came down, for how far it has moved when it lets
+            // go (see onDeactivate).
+            fingerDownX.value = e.allTouches[0]!.absoluteX;
+            // A page still settling stops where it is the moment a finger lands
+            // on it, as a native pager's does. Left to carry on under the
+            // finger until the swipe took hold, a second swipe made before the
+            // first had settled saw the page finish the first one's move, or
+            // its spring back, and only then follow. Still settling means
+            // visibly away from where it is going (SETTLED_WITHIN), as in
+            // onActivate. releaseHeldPage lets it go on if the touch is not a
+            // swipe after all.
+            if (
+              nativePaging.value &&
+              Math.abs(translateX.value + activeIndex.value * pageWidth.value) >
+                SETTLED_WITHIN
+            ) {
+              cancelAnimation(translateX);
+              heldPage.value = true;
+            }
+          }
+          // A finger landing mid-swipe moves the middle of the fingers that are
+          // down, which the page follows (see onUpdate), by more than any finger
+          // moved. That jump is left out here, as it happens; onTouchesUp does
+          // the same for a finger lifting.
+          if (isPanning.value && e.allTouches.length !== fingerPointers.value) {
+            const shift = touchCentreShift(
+              e.allTouches,
+              e.changedTouches,
+              true
+            );
+            fingerAnchorX.value += shift;
+            fingerDownX.value += shift;
+            lastFingerX.value += shift;
+            fingerPointers.value = e.allTouches.length;
+          }
           pagerDirection.onTouchesDown(e);
           if (!momentumActive.value) return;
           grabCatch.value = true;
@@ -722,12 +1045,75 @@ function usePagerGestures({
             }
           }
         },
-        onActivate: () => {
+        onTouchesUp: (e) => {
           'worklet';
+          pagerDirection.onTouchesUp(e);
+          // A finger lifting mid-swipe while another stays down, as for one
+          // landing (see onTouchesDown). The pan itself reports nothing for it
+          // until a finger still down moves.
+          const pointers = e.allTouches.length - e.changedTouches.length;
+          if (
+            isPanning.value &&
+            pointers > 0 &&
+            pointers !== fingerPointers.value
+          ) {
+            const shift = touchCentreShift(
+              e.allTouches,
+              e.changedTouches,
+              false
+            );
+            fingerAnchorX.value += shift;
+            fingerDownX.value += shift;
+            lastFingerX.value += shift;
+            fingerPointers.value = pointers;
+          }
+        },
+        onActivate: (e) => {
+          'worklet';
+          // The page carries on from where it is, whether it was at rest or
+          // still moving, and from here on moves exactly as far as the finger
+          // does on the screen (see onUpdate). It trails the finger by the 15
+          // or so points the finger moved before the swipe took hold, as an
+          // iOS scroll view does. The gesture's own travel cannot be used for
+          // that on iPhone: it counts from about 10 points into the touch, so
+          // it reads 5 or so as the swipe takes hold, and then starts again
+          // from 0. Taken as the finger's travel, that puts the page 5 points
+          // the wrong way as each swipe takes hold.
+          //
+          // Moving means visibly away from where it is settling
+          // (SETTLED_WITHIN), not just that its spring has yet to end. A page
+          // caught past the first or last page, springing back, is drawn
+          // rubber-banded while onUpdate bands what it works out, so it is
+          // unbanded first, or it would jump there too.
+          const w = pageWidth.value;
+          const minX = -(tabCount - 1) * w;
+          const x = translateX.value;
+          const caught =
+            nativePaging.value &&
+            Math.abs(x + activeIndex.value * w) > SETTLED_WITHIN;
+          const unbanded =
+            x > 0
+              ? x / RUBBER_BAND_RESISTANCE
+              : x < minX
+                ? minX + (x - minX) / RUBBER_BAND_RESISTANCE
+                : x;
+          caughtPage.value = caught;
+          catchEdge.value = !caught
+            ? -1
+            : x > 0
+              ? 0
+              : x < minX
+                ? tabCount - 1
+                : -1;
+          fingerAnchorX.value = e.absoluteX;
+          lastFingerX.value = e.absoluteX;
+          fingerPointers.value = e.numberOfPointers;
+          // A page stopped under the finger (see onTouchesDown) is now the swipe's.
+          heldPage.value = false;
           isPanning.value = true;
           nativePaging.value = true;
           cancelAnimation(translateX);
-          startX.value = translateX.value;
+          startX.value = unbanded;
           cancelScrollToTop();
           // Paging dismisses the custom pull's visible hold while its data request
           // continues. The pull hook also invalidates a hold on index changes.
@@ -750,7 +1136,21 @@ function usePagerGestures({
           'worklet';
           if (!isPanning.value) return;
           const w = pageWidth.value;
-          const raw = startX.value + e.translationX;
+          // The page moves as far as the finger has on the screen since the
+          // swipe took hold (see onActivate). The point given is the middle of
+          // the fingers that are down, which jumps when another lands or one
+          // lifts. onTouchesDown and onTouchesUp leave that jump out as it
+          // happens; should a move with a new number of fingers come first, it
+          // is left out here instead, with that move.
+          const fingerX = e.absoluteX;
+          if (e.numberOfPointers !== fingerPointers.value) {
+            const jump = fingerX - lastFingerX.value;
+            fingerPointers.value = e.numberOfPointers;
+            fingerAnchorX.value += jump;
+            fingerDownX.value += jump;
+          }
+          lastFingerX.value = fingerX;
+          const raw = startX.value + fingerX - fingerAnchorX.value;
           translateX.value = rubberBand(raw, -(tabCount - 1) * w, 0);
         },
         onDeactivate: (e) => {
@@ -759,30 +1159,75 @@ function usePagerGestures({
           const w = pageWidth.value;
           const velocity = e.canceled ? 0 : e.velocityX;
           const prevIndex = activeIndex.value;
-          const nextIndex = resolveSnapIndex(
-            prevIndex,
-            e.translationX,
-            velocity,
-            w,
-            tabCount,
-            e.canceled
-          );
+          // A page that was at rest is judged by how far the finger has moved
+          // on the screen since it came down (see onUpdate). One caught while
+          // it was still moving is judged by where it is drawn (see
+          // releaseTravel), so how far over it already was when caught counts;
+          // the finger's travel since the catch only says which way it was
+          // pushed. One caught past the first or last page, springing back, is
+          // judged by where it is drawn against that page: it only follows the
+          // finger at RUBBER_BAND_RESISTANCE until it is back, so the finger's
+          // travel would send it on to the next page while it is still drawn
+          // past the edge.
+          const edge = catchEdge.value;
+          const fingerTravel =
+            lastFingerX.value -
+            (caughtPage.value ? fingerAnchorX.value : fingerDownX.value);
+          const nextIndex =
+            edge >= 0
+              ? resolveSnapIndex(
+                  edge,
+                  translateX.value + edge * w,
+                  velocity,
+                  w,
+                  tabCount,
+                  e.canceled
+                )
+              : resolveSnapIndex(
+                  prevIndex,
+                  releaseTravel(
+                    caughtPage.value,
+                    fingerTravel,
+                    translateX.value + prevIndex * w
+                  ),
+                  velocity,
+                  w,
+                  tabCount,
+                  e.canceled
+                );
           activeIndex.value = nextIndex;
 
           const target = -nextIndex * w;
           const minX = -(tabCount - 1) * w;
-          const overscrolled = translateX.value > 0 || translateX.value < minX;
+          // The speed the page itself was moving at. Past the first or last
+          // page it follows the finger at only RUBBER_BAND_RESISTANCE of its
+          // speed, so it is let go at that share. Let go there at no speed at
+          // all, a flick back inward stopped dead and crept back. Speed
+          // pointing away from where the page settles is dropped by Reanimated
+          // itself.
+          const pastEdge = translateX.value > 0 || translateX.value < minX;
+          const pageVelocity = pastEdge
+            ? velocity * RUBBER_BAND_RESISTANCE
+            : velocity;
           if (reduceMotionSV.value) {
             translateX.value = target;
             nativePaging.value = false;
           } else {
             nativePaging.value = true;
-            translateX.value = withSpring(target, {
-              ...spring,
-              velocity: overscrolled ? 0 : velocity,
-            }, (finished) => {
-              if (finished) nativePaging.value = false;
-            });
+            translateX.value = withSpring(
+              target,
+              {
+                ...fitSettleSpring(
+                  spring,
+                  target - translateX.value,
+                  pageVelocity
+                ),
+                velocity: pageVelocity,
+              },
+              (finished) => {
+                if (finished) nativePaging.value = false;
+              }
+            );
           }
           syncLists(nextIndex);
           const landedY = perPageScrollY[nextIndex];
@@ -795,6 +1240,10 @@ function usePagerGestures({
           'worklet';
           isPanning.value = false;
           grabCatch.value = false;
+          // A page stopped under a finger that never swiped it goes on
+          // settling, however the touch ended. It has usually been let go
+          // already, when the touch was turned down.
+          releaseHeldPage();
         },
       }),
       [
@@ -832,6 +1281,16 @@ function usePagerGestures({
         reduceMotionSV,
         spring,
         handleIndexChange,
+        heldPage,
+        releaseHeldPage,
+        parentPagerTag,
+        recognizesWithParent,
+        catchEdge,
+        caughtPage,
+        fingerAnchorX,
+        fingerDownX,
+        fingerPointers,
+        lastFingerX,
       ]
     )
   );
@@ -841,13 +1300,25 @@ function usePagerGestures({
   );
   const nativeListConfig = useMemo(
     () => ({
-      requireToFail: panGestureWaitRef as unknown as typeof pagerPanGesture,
+      // In a pager inside a page of another pager, a list waits for both
+      // pagers to turn the touch down, as the outer pager's own lists wait
+      // for it. Otherwise a list still gliding takes the touch at once, and
+      // the outer pager never gets it.
+      requireToFail:
+        parentPagerPan?.handlerTag != null
+          ? ([
+              panGestureWaitRef,
+              { handlerTag: parentPagerPan.handlerTag },
+            ] as unknown as typeof pagerPanGesture)
+          : (panGestureWaitRef as unknown as typeof pagerPanGesture),
       onTouchesDown: () => {
         'worklet';
         headerScroll.cancel(true, true);
       },
     }),
-    [panGestureWaitRef, headerScroll]
+    // By the parent's handler tag, which stays the same, not by its gesture
+    // object, which is new whenever the parent's context is rebuilt.
+    [panGestureWaitRef, parentPagerPan?.handlerTag, headerScroll]
   );
 
   // A host Native gesture brings each scroll view into RNGH arbitration.
@@ -1005,9 +1476,19 @@ function ContainerContentBase({
   lazy,
   mountedTabIndices,
 }: ContainerContentProps) {
-  const { ready: initialLayoutReady, recordHeader, recordPinned, recordViewport, reportSpacer } = useInitialLayout({
-    hasHeader: !!renderHeader, hasPinnedHeader: !!renderPinnedHeader,
-    pinnedHeaderHeight, topInset, tabBarHeight, initialIndex: selectedIndex,
+  const {
+    ready: initialLayoutReady,
+    recordHeader,
+    recordPinned,
+    recordViewport,
+    reportSpacer,
+  } = useInitialLayout({
+    hasHeader: !!renderHeader,
+    hasPinnedHeader: !!renderPinnedHeader,
+    pinnedHeaderHeight,
+    topInset,
+    tabBarHeight,
+    initialIndex: selectedIndex,
   });
   const tabBarProps: TabBarRenderProps = {
     tabs: tabs.map((t) => t.config),
@@ -1144,51 +1625,60 @@ function ContainerContentBase({
     </Animated.View>
   );
 
-  const nativeChrome = useMemo(
-    () => ({ chrome, width: layoutWidth, pagerTranslateX }),
-    [chrome, layoutWidth, pagerTranslateX]
-  );
+  // A registered native host keeps a single chrome above the pager. Without
+  // one, iOS hosts the chrome inside each page's native scroll view.
+  const nativeHeaderScroll = isNativeHeaderScrollEnabled();
+  // The chrome element is created on every render, so this value is as well.
+  const nativeChrome = { chrome, width: layoutWidth, pagerTranslateX };
   const pagerHost = (
-    <NativeChromeContext.Provider value={SINGLE_HEADER_NATIVE_SUPPORTED ? null : nativeChrome}>
+    <NativeChromeContext.Provider
+      value={nativeHeaderScroll ? null : nativeChrome}
+    >
       <View style={styles.pagerHost}>{pagerRow}</View>
     </NativeChromeContext.Provider>
   );
 
   return (
     <InitialLayoutContext.Provider value={reportSpacer}>
-    <InitialLayoutReadyContext.Provider value={initialLayoutReady}>
-    <SingleHeaderHost
-      activeIndex={activeIndex}
-      paging={nativePaging}
-      ref={webScrollRef}
-      style={[styles.container, containerStyle, !initialLayoutReady && { opacity: 0 }]}
-      pointerEvents={initialLayoutReady ? 'auto' : 'none'}
-      accessibilityElementsHidden={!initialLayoutReady}
-      importantForAccessibility={initialLayoutReady ? 'auto' : 'no-hide-descendants'}
-      onLayout={(e) => {
-        const { width, height } = e.nativeEvent.layout;
-        onContainerLayout(width, height);
-        recordViewport(width, height);
-      }}
-    >
-      {IS_WEB ? (
-        <GestureDetector gesture={verticalGesture} touchAction="pan-x">
-          <View style={styles.webChrome} pointerEvents="box-none">
-            {chrome}
-          </View>
-        </GestureDetector>
-      ) : Platform.OS === 'ios' && !SINGLE_HEADER_NATIVE_SUPPORTED ? null : (
-        chrome
-      )}
-      {IS_WEB ? (
-        <GestureDetector gesture={pagerGestures} touchAction="pan-y">
-          {pagerHost}
-        </GestureDetector>
-      ) : (
-        pagerHost
-      )}
-    </SingleHeaderHost>
-    </InitialLayoutReadyContext.Provider>
+      <InitialLayoutReadyContext.Provider value={initialLayoutReady}>
+        <SingleHeaderHost
+          activeIndex={activeIndex}
+          paging={nativePaging}
+          ref={webScrollRef}
+          style={[
+            styles.container,
+            containerStyle,
+            !initialLayoutReady && styles.hidden,
+          ]}
+          pointerEvents={initialLayoutReady ? 'auto' : 'none'}
+          accessibilityElementsHidden={!initialLayoutReady}
+          importantForAccessibility={
+            initialLayoutReady ? 'auto' : 'no-hide-descendants'
+          }
+          onLayout={(e) => {
+            const { width, height } = e.nativeEvent.layout;
+            onContainerLayout(width, height);
+            recordViewport(width, height);
+          }}
+        >
+          {IS_WEB ? (
+            <GestureDetector gesture={verticalGesture} touchAction="pan-x">
+              <View style={styles.webChrome} pointerEvents="box-none">
+                {chrome}
+              </View>
+            </GestureDetector>
+          ) : Platform.OS === 'ios' && !nativeHeaderScroll ? null : (
+            chrome
+          )}
+          {IS_WEB ? (
+            <GestureDetector gesture={pagerGestures} touchAction="pan-y">
+              {pagerHost}
+            </GestureDetector>
+          ) : (
+            pagerHost
+          )}
+        </SingleHeaderHost>
+      </InitialLayoutReadyContext.Provider>
     </InitialLayoutContext.Provider>
   );
 }
@@ -1488,6 +1978,7 @@ function useContainerMeasurements({
   screenHeight,
   tabBarHeight,
   swipeGestureTopInset,
+  swipeEdgeMargin,
 }: {
   pinnedHeaderHeight: ContainerProps['pinnedHeaderHeight'];
   topInsetOverride: ContainerProps['topInset'];
@@ -1498,6 +1989,7 @@ function useContainerMeasurements({
   screenHeight: number;
   tabBarHeight: number;
   swipeGestureTopInset: ContainerProps['swipeGestureTopInset'];
+  swipeEdgeMargin: number;
 }) {
   const { top: safeTopInset, bottom: bottomInset } = useSafeAreaInsets();
   const topInset =
@@ -1529,7 +2021,11 @@ function useContainerMeasurements({
   const availableHeight = measuredContainerHeight || screenHeight;
   const pagerPanHitSlop = useMemo(
     () => ({
-      left: -EDGE_SWIPE_MARGIN,
+      ...(swipeEdgeMargin > 0
+        ? {
+            left: -swipeEdgeMargin,
+          }
+        : null),
       ...(resolvedSwipeGestureTopInset > 0
         ? {
             top: -Math.min(
@@ -1539,7 +2035,7 @@ function useContainerMeasurements({
           }
         : null),
     }),
-    [availableHeight, resolvedSwipeGestureTopInset]
+    [availableHeight, resolvedSwipeGestureTopInset, swipeEdgeMargin]
   );
 
   return {
@@ -1606,8 +2102,12 @@ function useContainerAnimatedStyles({
     };
   });
 
-  const pagerStyle = useAnimatedStyle(() => {
+  // How far a custom pull has carried the pages down is a value of its own, so
+  // this style, which moves the whole row of pages, is redone when the row
+  // moves and not on every scroll event.
+  const pagerPullY = useDerivedValue(() => {
     'worklet';
+    if (!usesCustomPullSV.value) return 0;
     const offset = getHeaderScrollOffset(
       activeIndex.value,
       tabCount,
@@ -1616,26 +2116,29 @@ function useContainerAnimatedStyles({
       scrollToTopIndex.value,
       scrollToTopOffset.value
     );
+    return offset < 0 ? -offset : 0;
+  });
+  const pagerStyle = useAnimatedStyle(() => {
+    'worklet';
     return {
       transform: [
         { translateX: translateX.value },
-        {
-          translateY: usesCustomPullSV.value && offset < 0 ? -offset : 0,
-        },
+        { translateY: pagerPullY.value },
       ],
     };
   });
 
   const stretch = pullDownBehavior === 'stretch';
-  const collapsibleHeaderStyle = useAnimatedStyle(() => {
+  // The header's position is a value of its own. Once the header has folded
+  // away it stops changing, and the style is left alone for the rest of the
+  // scroll.
+  const collapsibleHeaderY = useDerivedValue(() => {
     'worklet';
     // Until the header height is known (measured via onLayout, or seeded by
     // estimatedHeaderHeight) hold the header at rest. Collapsing against a zero
     // height would let the very first scroll nudge the header before the list
     // spacer below has reserved the real space, producing a one-frame jump.
-    if (headerHeight.value <= 0) {
-      return { transform: [{ translateY: 0 }] };
-    }
+    if (headerHeight.value <= 0) return 0;
     const offset = getHeaderScrollOffset(
       activeIndex.value,
       tabCount,
@@ -1644,38 +2147,37 @@ function useContainerAnimatedStyles({
       scrollToTopIndex.value,
       scrollToTopOffset.value
     );
-    return {
-      transform: [
-        {
-          translateY: collapseTranslateY(
-            offset,
-            headerHeight.value,
-            stretch,
-            minHeaderHeight
-          ),
-        },
-      ],
-    };
+    return collapseTranslateY(
+      offset,
+      headerHeight.value,
+      stretch,
+      minHeaderHeight
+    );
+  });
+  const collapsibleHeaderStyle = useAnimatedStyle(() => {
+    'worklet';
+    return { transform: [{ translateY: collapsibleHeaderY.value }] };
   });
 
   return { pullIndicatorStyle, pagerStyle, collapsibleHeaderStyle };
 }
 
 function usePagerOffset({
-  startIndex,
   activeIndex,
   translateX,
   pageWidth,
   tabCount,
 }: {
-  startIndex: number;
   activeIndex: SharedValue<number>;
   translateX: SharedValue<number>;
   pageWidth: SharedValue<number>;
   tabCount: number;
 }) {
-  const pagerOffset = useSharedValue(startIndex);
-  useAnimatedReaction(
+  // A derived value, not a value written by a reaction. Reanimated knows what
+  // a derived value outputs and runs whatever reads it afterwards in the same
+  // pass. What a reaction writes it does not know about, so the tab pill and
+  // an app's own tab bar could run a pass behind the swipe.
+  return useDerivedValue(
     () => {
       'worklet';
       if (pageWidth.value <= 0) return activeIndex.value;
@@ -1684,14 +2186,8 @@ function usePagerOffset({
         Math.min(-translateX.value / pageWidth.value, tabCount - 1)
       );
     },
-    (offset) => {
-      'worklet';
-      pagerOffset.value = offset;
-    },
     Platform.OS === 'web' ? [tabCount] : undefined
   );
-
-  return pagerOffset;
 }
 
 function ContainerImpl(props: ContainerImplProps) {
@@ -1718,6 +2214,8 @@ function ContainerImpl(props: ContainerImplProps) {
     swipeDirectionRatio = DEFAULT_SWIPE_DIRECTION_RATIO,
     headerScrollEnabled = true,
     swipeGestureTopInset = 'auto',
+    swipeEdgeMargin: swipeEdgeMarginProp,
+    canSwipe,
     springConfig,
     minPageContentHeight,
     estimatedHeaderHeight = 0,
@@ -1738,6 +2236,15 @@ function ContainerImpl(props: ContainerImplProps) {
       ? Math.max(0, minHeaderHeightProp)
       : 0;
 
+  // The strip at the left edge where a swipe cannot start, and the pager, if
+  // any, in a page of which this one sits.
+  const swipeEdgeMargin =
+    swipeEdgeMarginProp != null && Number.isFinite(swipeEdgeMarginProp)
+      ? Math.max(0, swipeEdgeMarginProp)
+      : EDGE_SWIPE_MARGIN;
+  const parentContext = useContext(TabsContext);
+  const parentPagerPan = parentContext?.pagerPanGesture;
+  const parentPagerPanning = parentContext?.pagerPanning;
   const headerHeight = useSharedValue(renderHeader ? estimatedHeaderHeight : 0);
   const {
     topInset,
@@ -1762,6 +2269,7 @@ function ContainerImpl(props: ContainerImplProps) {
     screenHeight,
     tabBarHeight,
     swipeGestureTopInset,
+    swipeEdgeMargin,
   });
   const effectiveMinHeaderHeight = Math.min(
     minHeaderHeight,
@@ -1832,7 +2340,14 @@ function ContainerImpl(props: ContainerImplProps) {
     };
     if (IS_WEB) resizePager();
     else runOnUISync(resizePager);
-  }, [layoutWidth, activeIndex, pageWidth, translateX, isPanning, nativePaging]);
+  }, [
+    layoutWidth,
+    activeIndex,
+    pageWidth,
+    translateX,
+    isPanning,
+    nativePaging,
+  ]);
 
   const reduceMotion = useReducedMotion();
   const reduceMotionSV = useSharedValue(reduceMotion);
@@ -1841,11 +2356,21 @@ function ContainerImpl(props: ContainerImplProps) {
   }, [reduceMotion, reduceMotionSV]);
 
   const pagerOffset = usePagerOffset({
-    startIndex,
     activeIndex,
     translateX,
     pageWidth,
     tabCount,
+  });
+  // Where the pager is, in pages, without the clamp pagerOffset has, so a page
+  // past the first or last one reads below 0 or above the last. For deciding
+  // which of two pagers, one in a page of the other, a swipe is for: a pager
+  // springing back from past its end is still moving, which the clamped value
+  // hides.
+  const pagerPosition = useDerivedValue(() => {
+    'worklet';
+    return pageWidth.value > 0
+      ? -translateX.value / pageWidth.value
+      : activeIndex.value;
   });
 
   const {
@@ -1999,6 +2524,9 @@ function ContainerImpl(props: ContainerImplProps) {
       refreshingHold,
       refreshStates,
       triggerActiveRefresh,
+      canSwipe,
+      parentPagerPan,
+      parentPagerPanning,
     });
 
   const handleHeaderHeight = useCallback(
@@ -2058,6 +2586,8 @@ function ContainerImpl(props: ContainerImplProps) {
       activeIndex,
       momentumActive,
       pagerOffset,
+      pagerPosition,
+      pagerPanning: isPanning,
       pillWidth,
       pinnedHeaderHeight: resolvedPinnedHeaderHeight,
       headerHeightValue: measuredHeaderHeight,
@@ -2165,6 +2695,8 @@ function ContainerImpl(props: ContainerImplProps) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  // Until the first layout is measured and the page spacer agrees with it.
+  hidden: { opacity: 0 },
   webChrome: {
     position: 'absolute',
     top: 0,

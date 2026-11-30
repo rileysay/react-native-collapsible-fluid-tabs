@@ -12,6 +12,7 @@ import { TabIndexContext, TabsContext } from '../../context';
 import type { InternalTabsContextValue } from '../../types';
 import { getHeaderScrollOffset } from '../../utils/paging';
 import { LegendList } from '../LegendList';
+import { NativeChrome, NativeChromeScrollView } from '../NativeChrome';
 
 type ListProps = {
   sharedValues?: AnimatedLegendListSharedValues;
@@ -27,6 +28,7 @@ let mockNativeOffset: number;
 jest.mock('react-native', () => ({
   Platform: { OS: 'android' },
   View: ({ children }: { children?: ReactNode }) => children ?? null,
+  StyleSheet: { create: (styles: unknown) => styles },
 }));
 jest.mock('react-native-gesture-handler', () => ({
   GestureDetector: ({ children }: { children?: ReactNode }) => children ?? null,
@@ -184,15 +186,45 @@ it('keeps web virtualization receiving scroll events between the start and end',
   expect((scrollView.props as typeof props).ref).toBe(ref);
 });
 
-it('leaves the native scroller and consumer custom scroll components unchanged', () => {
+function remount() {
+  act(() => root.unmount());
+  root = createRoot(host);
+}
+
+it('leaves the native scroller and consumer custom scroll components unchanged off iOS', () => {
   renderList();
   expect(mockListProps.renderScrollComponent).toBeUndefined();
   const custom = jest.fn(() => <Animated.ScrollView />);
-  for (const platform of ['android', 'ios', 'web'] as const) {
+  for (const platform of ['android', 'web'] as const) {
     Platform.OS = platform;
+    remount();
     renderList(undefined, custom);
     expect(mockListProps.renderScrollComponent).toBe(custom);
   }
+});
+
+it('hosts the chrome inside the iOS scroller, including a custom one', () => {
+  Platform.OS = 'ios';
+  renderList();
+  const children = <span>Row</span>;
+  const scrollView = mockListProps.renderScrollComponent!({ children });
+  expect(scrollView.type).toBe(NativeChromeScrollView);
+  expect(scrollView.props.children).toBe(children);
+
+  const custom = jest.fn((_props: ScrollViewProps) => <Animated.ScrollView />);
+  remount();
+  renderList(undefined, custom);
+  mockListProps.renderScrollComponent!({ children, scrollEventThrottle: 1 });
+  const props = custom.mock.calls[0]![0];
+  expect(props.scrollEventThrottle).toBe(1);
+  expect(props.removeClippedSubviews).toBe(false);
+  const wrapped = props.children as React.ReactElement<{
+    children: ReactNode[];
+  }>;
+  expect(wrapped.props.children[0]).toBe(children);
+  expect((wrapped.props.children[1] as React.ReactElement).type).toBe(
+    NativeChrome
+  );
 });
 
 it('does not let a delayed native echo pull the header behind a chrome drag', () => {

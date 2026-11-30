@@ -1,6 +1,20 @@
-import React, { createContext, forwardRef, useContext, useMemo, type ReactNode } from 'react';
-import { Platform, ScrollView, StyleSheet, type ScrollViewProps } from 'react-native';
-import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import React, {
+  createContext,
+  forwardRef,
+  useContext,
+  useMemo,
+  type ReactNode,
+} from 'react';
+import {
+  Platform,
+  ScrollView,
+  StyleSheet,
+  type ScrollViewProps,
+} from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  type SharedValue,
+} from 'react-native-reanimated';
 
 import { useTabIndex, useTabsContext } from '../context';
 
@@ -14,8 +28,16 @@ type ChromeValue = {
 // touches on header controls genuine UIScrollView touches, including flings.
 export const NativeChromeContext = createContext<ChromeValue | null>(null);
 
+// Reads the context on its own, so that with nothing to draw, as when the
+// single native header is in use, IOSChromeView's animated style is never set
+// up and nothing runs for it on each scroll event.
 function IOSChrome() {
   const value = useContext(NativeChromeContext);
+  if (!value) return null;
+  return <IOSChromeView value={value} />;
+}
+
+function IOSChromeView({ value }: { value: ChromeValue }) {
   const ctx = useTabsContext();
   const index = useTabIndex();
   // Follow observed native events, including programmatic scrolling and bounce.
@@ -24,27 +46,27 @@ function IOSChrome() {
   const headerHeight = ctx.headerHeight;
   const pinnedTotal = ctx.pinnedHeaderHeight + ctx.topInset;
   const tabBarHeight = ctx.tabBarHeight;
-  const width = value?.width ?? 0;
-  const pagerTranslateX = value?.pagerTranslateX;
+  const width = value.width;
+  const pagerTranslateX = value.pagerTranslateX;
   const style = useAnimatedStyle(() => ({
     // Keep the layout frame at the content origin. Moving top/height with the
     // offset would change contentSize and move the scroll boundary itself.
     height: pinnedTotal + headerHeight.value + tabBarHeight,
     transform: [
       // Cancel the exact parent transform in the same frame. The tab pill's
-      // fractional pagerOffset is published by a separate reaction and clamps
-      // at the first/last page; using it here makes chrome lag behind a swipe.
-      { translateX: -(pagerTranslateX?.value ?? -index * width) - index * width },
+      // fractional pagerOffset clamps at the first/last page, so it cannot
+      // cancel the transform of a row dragged past either end.
+      { translateX: -pagerTranslateX.value - index * width },
       { translateY: pageY?.value ?? 0 },
     ],
   }));
 
-  if (!value) return null;
   return (
     <Animated.View
       collapsable={false}
       pointerEvents="box-none"
-      style={[styles.chrome, { width }, style]}>
+      style={[styles.chrome, { width }, style]}
+    >
       {value.chrome}
     </Animated.View>
   );
@@ -56,17 +78,18 @@ export function NativeChrome() {
 
 type NativeScrollProps = React.ComponentPropsWithRef<typeof ScrollView>;
 
-export const NativeChromeScrollView = forwardRef<React.ComponentRef<typeof ScrollView>, ScrollViewProps>(
-  function NativeChromeScrollView(props, ref) {
-    if (Platform.OS !== 'ios') return <ScrollView {...props} ref={ref} />;
-    return (
-      <ScrollView {...props} ref={ref} removeClippedSubviews={false}>
-        {props.children}
-        <NativeChrome />
-      </ScrollView>
-    );
-  }
-);
+export const NativeChromeScrollView = forwardRef<
+  React.ComponentRef<typeof ScrollView>,
+  ScrollViewProps
+>(function NativeChromeScrollView(props, ref) {
+  if (Platform.OS !== 'ios') return <ScrollView {...props} ref={ref} />;
+  return (
+    <ScrollView {...props} ref={ref} removeClippedSubviews={false}>
+      {props.children}
+      <NativeChrome />
+    </ScrollView>
+  );
+});
 
 // Preserve caller refs, native events, RefreshControl and list bookkeeping.
 // The wrapper is stable so ordinary renders never remount the native scroller.
@@ -75,15 +98,30 @@ export function useNativeChromeScrollComponent(
 ) {
   return useMemo(() => {
     if (Platform.OS !== 'ios') return render;
-    if (!render) return (props: NativeScrollProps) => <NativeChromeScrollView {...props} />;
-    return (props: NativeScrollProps) => render({
-      ...props,
-      removeClippedSubviews: false,
-      children: <>{props.children}<NativeChrome /></>,
-    });
+    if (!render)
+      return (props: NativeScrollProps) => (
+        <NativeChromeScrollView {...props} />
+      );
+    return (props: NativeScrollProps) =>
+      render({
+        ...props,
+        removeClippedSubviews: false,
+        children: (
+          <>
+            {props.children}
+            <NativeChrome />
+          </>
+        ),
+      });
   }, [render]);
 }
 
 const styles = StyleSheet.create({
-  chrome: { position: 'absolute', top: 0, left: 0, zIndex: 1000, overflow: 'visible' },
+  chrome: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    zIndex: 1000,
+    overflow: 'visible',
+  },
 });

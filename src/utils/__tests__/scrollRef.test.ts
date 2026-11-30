@@ -5,6 +5,7 @@ import {
 } from 'react-native-reanimated';
 
 import { scrollToMountedRef, setScrollRef } from '../scrollRef';
+jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 jest.mock('react-native-reanimated', () => ({ scrollTo: jest.fn() }));
 
 describe('scrollToMountedRef', () => {

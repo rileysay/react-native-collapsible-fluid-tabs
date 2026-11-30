@@ -55,6 +55,68 @@ export function resolveSnapIndex(
 }
 
 /**
+ * How far a page counts as having been moved when it is let go, for
+ * resolveSnapIndex, measured from the page the pager was on or heading to.
+ *
+ * For a page that was at rest when the swipe took hold, that is the finger's
+ * travel since it came down, which is further than the page is drawn by the
+ * 15 or so points it moved before the swipe took hold: the swipe is given
+ * that much. Only while the finger is further than the page the same way,
+ * though. One that took hold going one way and was then dragged back the
+ * other is judged by where the page is drawn, or that start would hold it
+ * back by as much, and a page plainly past a quarter would spring back.
+ *
+ * One caught while still moving was already some way over, which the
+ * finger's travel since leaves out, so a second swipe made while the page was
+ * springing back from the first needed a whole quarter page more and sprang
+ * back again while plainly past a quarter. It is judged by where it is drawn
+ * instead, but only when the finger moved it further that way. A page caught
+ * on its way to the next one is still drawn most of a page short of it, and a
+ * small push onward must not read as having dragged it that far back: it then
+ * stays with the page it was heading to.
+ */
+export function releaseTravel(
+  caught: boolean,
+  fingerTravel: number,
+  drawnTravel: number
+): number {
+  'worklet';
+  if (!caught) {
+    return fingerTravel * drawnTravel > 0 &&
+      Math.abs(fingerTravel) > Math.abs(drawnTravel)
+      ? fingerTravel
+      : drawnTravel;
+  }
+  return drawnTravel * fingerTravel > 0 ? drawnTravel : 0;
+}
+
+type TouchPoint = { absoluteX: number };
+
+/**
+ * How far a pan's position moves when fingers land or lift. A pan gives where
+ * the middle of the fingers that are down is, so it jumps then, by more than
+ * any finger moved. `all` is every finger in a touch event and `changed` the
+ * ones landing or lifting, which `all` lists too either way, as Gesture
+ * Handler's touch events do. 0 when no finger is left on one side of the
+ * change.
+ */
+export function touchCentreShift(
+  all: readonly TouchPoint[],
+  changed: readonly TouchPoint[],
+  landing: boolean
+): number {
+  'worklet';
+  let sumAll = 0;
+  let sumChanged = 0;
+  for (let i = 0; i < all.length; i++) sumAll += all[i]!.absoluteX;
+  for (let i = 0; i < changed.length; i++) sumChanged += changed[i]!.absoluteX;
+  const others = all.length - changed.length;
+  if (others <= 0 || all.length <= 0) return 0;
+  const shift = sumAll / all.length - (sumAll - sumChanged) / others;
+  return landing ? shift : -shift;
+}
+
+/**
  * Apply rubber-band resistance once a value moves past its bounds, so dragging
  * beyond the first / last page feels springy rather than hard-stopped.
  */
@@ -70,11 +132,6 @@ export function rubberBand(
   return raw;
 }
 
-/**
- * Vertical offset for the collapsing header given the active list's scroll
- * position. With `stretch`, overscroll (negative scrollY) pushes the header
- * down; otherwise overscroll is ignored and the header only collapses upward.
- */
 /** Scroll distance over which the collapsible header may collapse. */
 export function getHeaderCollapseRange(
   headerHeight: number,
@@ -86,6 +143,11 @@ export function getHeaderCollapseRange(
   return h - min;
 }
 
+/**
+ * Vertical offset for the collapsing header given the active list's scroll
+ * position. With `stretch`, overscroll (negative scrollY) pushes the header
+ * down; otherwise overscroll is ignored and the header only collapses upward.
+ */
 export function collapseTranslateY(
   scrollY: number,
   headerHeight: number,

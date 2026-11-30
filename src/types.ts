@@ -60,7 +60,11 @@ export interface TabBarRenderProps {
   onTabPress: (index: number) => void;
 }
 
-/** Physical spring settings used by {@link ContainerProps.springConfig} after a swipe. */
+/**
+ * Physical spring settings used by {@link ContainerProps.springConfig} after a
+ * swipe. A spring that does not bounce, as the defaults do not, is the slowest
+ * the settle will be; one that bounces is used as given.
+ */
 export interface SpringConfig {
   /** Spring damping. Defaults to 30. */
   damping?: number;
@@ -154,8 +158,9 @@ export interface ContainerProps {
   swipeFailDistance?: number;
   /**
    * Required dominance of one axis over the other. Defaults to 1.4; values
-   * below 1 are clamped to 1. Ambiguous diagonals yield to scrolling after
-   * twice the larger activation distance. Direction locks until release.
+   * below 1 are clamped to 1. Ambiguous diagonals yield to scrolling after a
+   * third more than the larger activation distance. Direction locks until
+   * release.
    */
   swipeDirectionRatio?: number;
   /**
@@ -171,7 +176,52 @@ export interface ContainerProps {
    * Pass `0` to allow pager swipes from the full page height.
    */
   swipeGestureTopInset?: SwipeGestureTopInset;
-  /** Spring for gesture releases. Programmatic navigation uses a timing animation. */
+  /**
+   * Width of the strip at the left edge where a pager swipe cannot start,
+   * which leaves room for the system back gesture. Defaults to 20. Pass `0`
+   * to let swipes start at the edge; negative values clamp to 0, and
+   * non-finite values fall back to the default.
+   */
+  swipeEdgeMargin?: number;
+  /**
+   * A worklet asked, once a touch is seen to be a sideways swipe, whether this
+   * pager takes it. `translationX` is how far the touch has moved sideways
+   * (negative towards the next page) and `startX` where on the screen it came
+   * down. Return `false` to leave the swipe to another pager, such as the one
+   * this container sits in a page of.
+   *
+   * Of two containers, one in a page of the other, only one takes any one
+   * touch unless the inner one is given `canSwipe`. Given it, the two
+   * recognize alongside each other, and it is for `canSwipe` to keep them
+   * apart: give both containers one, written so that exactly one of the two
+   * says yes to any swipe. Where both say yes, both pagers can move at once.
+   *
+   * It is called on the UI thread, so it must be a worklet: start it with the
+   * `'worklet'` directive. A plain function throws when the pager calls it on
+   * iOS and Android. Keep it the same function between renders, defined
+   * outside the component or wrapped in `useCallback`, because a new one sets
+   * the pager's gesture up again. An inner pager also asks it with a
+   * `translationX` of 1 and -1, to learn whether a swipe either way from
+   * `startX` would be its own, so it should have no side effects.
+   */
+  canSwipe?: (swipe: { translationX: number; startX: number }) => boolean;
+  /**
+   * Spring for the settle after a swipe is let go. Programmatic navigation
+   * uses a timing animation.
+   *
+   * A spring that does not bounce, as the default does not, is the slowest the
+   * settle will be. A slow release moves with it as given. A fast flick with
+   * little of the way left replaces its stiffness, damping and mass with a
+   * stiffer spring fitted to that release, so the page carries on at the
+   * finger's speed and eases in instead of braking as it is let go. Either
+   * way the settle ends as soon as the page is within a tenth of a point of
+   * where it stops. A spring that bounces, with damping below
+   * `2 * Math.sqrt(stiffness * mass)`, is used as given for every release.
+   *
+   * A page flicked back in from past the first or last page keeps three
+   * tenths of the finger's speed, the share of the finger's movement it was
+   * following there.
+   */
   springConfig?: SpringConfig;
   /**
    * Minimum content height per page, so short or empty pages can still
@@ -239,6 +289,12 @@ export interface InternalTabsContextValue {
   activeIndex: SharedValue<number>;
   momentumActive: SharedValue<boolean>;
   pagerOffset: DerivedValue<number>;
+  /** Where the pager is, in pages, without pagerOffset's clamp: below 0 or
+   * above the last index while it is dragged or springing back past an end. */
+  pagerPosition: DerivedValue<number>;
+  /** True while the pager is moving a swipe. A pager in one of this pager's
+   * pages takes no swipe of its own meanwhile. */
+  pagerPanning: SharedValue<boolean>;
   pillWidth: SharedValue<number>;
   pinnedHeaderHeight: number;
   headerHeightValue: number;
@@ -260,7 +316,9 @@ export interface InternalTabsContextValue {
   /** Per-tab Native gestures wrapping each scroll view. They `requireToFail`
    * the pager pan so the list stays frozen during a horizontal page swipe. */
   listNativeGestures: any[];
-  /** Native refresh controls wait for the same horizontal direction decision. */
+  /** Native refresh controls wait for the same horizontal direction decision.
+   * A pager in one of this pager's pages has its lists wait for it too and,
+   * given canSwipe, recognizes alongside it, by its handler tag. */
   pagerPanGesture: any;
   /** Vertical chrome scrolling and Android stretched pull. Tab-bar taps wait
    * for it to fail so a drag cannot also select a tab on release. */

@@ -27,6 +27,7 @@ import Animated, {
   useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   useReducedMotion,
   type DerivedValue,
@@ -165,7 +166,10 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
     }
   );
 
-  const wrapStyle = useAnimatedStyle(() => {
+  // The bar's position is a value of its own. Once the header above it has
+  // collapsed as far as it goes it stops changing, and the style is left alone
+  // for the rest of the scroll.
+  const wrapY = useDerivedValue(() => {
     'worklet';
     const offset = getHeaderScrollOffset(
       activeIndex.value,
@@ -177,21 +181,18 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
     );
     const h = headerHeight.value;
     const range = getHeaderCollapseRange(h, minHeaderHeight);
-    const translateY =
-      offset < 0
-        ? stretch
-          ? h + Math.abs(offset)
-          : h
-        : range <= 0
-          ? h
-          : interpolate(
-              offset,
-              [0, range],
-              [h, minHeaderHeight],
-              Extrapolation.CLAMP
-            );
-
-    return { transform: [{ translateY }] };
+    if (offset < 0) return stretch ? h + Math.abs(offset) : h;
+    if (range <= 0) return h;
+    return interpolate(
+      offset,
+      [0, range],
+      [h, minHeaderHeight],
+      Extrapolation.CLAMP
+    );
+  });
+  const wrapStyle = useAnimatedStyle(() => {
+    'worklet';
+    return { transform: [{ translateY: wrapY.value }] };
   });
 
   const shared = {
@@ -261,10 +262,15 @@ function FitBar({
       Math.min(pagerOffset.value * pillWidth.value, maxOffset)
     );
     return {
-      width: pillWidth.value,
       transform: [{ translateX: PILL_PADDING + clampedX }],
-      backgroundColor: c.pillBackground,
     };
+  });
+  // The width is a style of its own, which only runs when the width changes.
+  // In the style above it would send every frame of the slide through a layout
+  // pass. The colour does not animate, so it is an ordinary style below.
+  const pillWidthStyle = useAnimatedStyle(() => {
+    'worklet';
+    return { width: pillWidth.value };
   });
 
   return (
@@ -279,7 +285,14 @@ function FitBar({
           (e.nativeEvent.layout.width - PILL_PADDING * 2) / tabCount;
       }}
     >
-      <Animated.View style={[styles.pill, pillStyle]} />
+      <Animated.View
+        style={[
+          styles.pill,
+          { backgroundColor: c.pillBackground },
+          pillWidthStyle,
+          pillStyle,
+        ]}
+      />
       {tabs.map((tab, index) => (
         <TabButton
           key={tab.name}
