@@ -118,12 +118,12 @@
   "peerDependencies": {
     "@legendapp/list": ">=3.2.0",
     "@shopify/flash-list": ">=2.0.0",
-    "react": ">=19.2.0",
-    "react-native": ">=0.83.0",
-    "react-native-gesture-handler": ">=3.0.0",
-    "react-native-reanimated": ">=4.4.0",
+    "react": ">=19.3.0",
+    "react-native": ">=0.88.0",
+    "react-native-gesture-handler": ">=3.3.0",
+    "react-native-reanimated": ">=4.7.1",
     "react-native-safe-area-context": ">=5.0.0",
-    "react-native-worklets": ">=0.9.1"
+    "react-native-worklets": ">=0.13.0"
   },
   "peerDependenciesMeta": {
     "@legendapp/list": {

@@ -48,9 +48,12 @@ if (!search.some((item) => item.url?.includes('/docs/api/container#swipedirectio
 const markdown = await fetch(new URL('/docs/api/container.md', base)).then((response) => response.text());
 if (!markdown.includes('swipeDirectionRatio')) failed.push('Markdown content negotiation omitted the API properties.');
 const installation = await fetch(new URL('/docs/installation.md', base)).then((response) => response.text());
+// The page must print the declared minimums, whatever they are at the time.
+const library = JSON.parse(await fs.readFile(path.join(root, 'lib/generated/library.json'), 'utf8'));
+const workletsMinimum = library.peerDependencies['react-native-worklets'].replace(/^[^\d]*/, '');
 if (!installation.includes('npm install react-native-collapsible-fluid-tabs') ||
     !installation.includes('npm install react-native-reanimated') ||
-    !installation.includes('0.9.1') || /<(InstallCommand|CompatibilityTable)/.test(installation)) {
+    !installation.includes(workletsMinimum) || /<(InstallCommand|CompatibilityTable)/.test(installation)) {
   failed.push('Installation Markdown omitted the install commands or peer requirements.');
 }
 const notFound = await fetch(new URL('/this-page-does-not-exist', base));
