@@ -1,5 +1,20 @@
-import { memo, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+} from 'react';
+import {
+  Image,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Home from 'reicon-react-native/icons/Home';
 import Inbox from 'reicon-react-native/icons/Inbox';
@@ -7,6 +22,7 @@ import Library from 'reicon-react-native/icons/Library';
 import User from 'reicon-react-native/icons/User';
 import {
   Tabs,
+  type SwipeAttempt,
   type TabBarRenderProps,
 } from 'react-native-collapsible-fluid-tabs';
 import { BackButton, colors } from './components';
@@ -107,15 +123,35 @@ function Albums() {
 const renderProfileHeader = () => <ProfileHeader variant="x" />;
 const renderTile = ({ item }: { item: Photo }) => <PhotoTile item={item} />;
 
-// A second container, in a page of the first. Neither is told which swipes
-// are its own: a swipe here moves these tabs while there is one that way, and
-// from the first tab going back it moves the bottom tabs instead. The lists
-// leave room for the bottom bar too, although it belongs to the outer one.
-function Profile() {
+// A swipe back that starts this close to the left edge of the screen goes to
+// the bottom tabs, whichever profile tab is showing.
+const EDGE = 32;
+// Swipes may start at the very edge, except on Android, which keeps its edge
+// for the system back gesture.
+const SWIPE_EDGE_MARGIN = Platform.OS === 'android' ? undefined : 0;
+
+// A second container, in a page of the first. The two share swipes without
+// being told how: a swipe here moves these tabs while there is one that way,
+// and from the first tab going back it moves the bottom tabs instead. The
+// lists leave room for the bottom bar too, although it belongs to the outer
+// one.
+function Profile({ screenLeft }: { screenLeft: SharedValue<number> }) {
+  // The one thing added to that: whatever this turns down goes to the bottom
+  // tabs. startX is measured from the left edge of the window, which the
+  // screen is not at in the web preview's frame.
+  const awayFromLeftEdge = useCallback(
+    ({ translationX, startX }: SwipeAttempt) => {
+      'worklet';
+      return !(translationX > 0 && startX - screenLeft.value < EDGE);
+    },
+    [screenLeft]
+  );
   return (
     <Tabs.Container
       // The bar above the pages already keeps clear of the status bar.
       topInset={0}
+      canSwipe={awayFromLeftEdge}
+      swipeEdgeMargin={SWIPE_EDGE_MARGIN}
       renderHeader={renderProfileHeader}
       estimatedHeaderHeight={355}
       containerStyle={s.container}
@@ -162,8 +198,19 @@ export function NavigationScreen({
   const insets = useSafeAreaInsets();
   const [index, setIndex] = useState(0);
   const title = ['Home', 'Inbox', nested ? 'Profile' : 'Library'][index];
+  // Where the screen's left edge is in the window, for the profile's edge
+  // swipe. It is 0 on a phone and moves with the window in the web preview.
+  const screen = useRef<ComponentRef<typeof View>>(null);
+  const screenLeft = useSharedValue(0);
+  const { width: windowWidth } = useWindowDimensions();
+  const measureScreenLeft = useCallback(() => {
+    screen.current?.measureInWindow((left) => {
+      screenLeft.value = left;
+    });
+  }, [screenLeft]);
+  useEffect(measureScreenLeft, [measureScreenLeft, windowWidth]);
   return (
-    <View style={s.screen}>
+    <View ref={screen} style={s.screen} onLayout={measureScreenLeft}>
       <View style={[s.topBar, { paddingTop: insets.top }]}>
         <View style={s.topRow}>
           <BackButton onPress={onBack} />
@@ -178,6 +225,8 @@ export function NavigationScreen({
         tabBarPosition="bottom"
         tabBarHeight={FLOATING_TAB_BAR_HEIGHT}
         renderTabBar={renderTabBar}
+        // Matches the profile's, so its edge swipes can start at the edge.
+        swipeEdgeMargin={nested ? SWIPE_EDGE_MARGIN : undefined}
         onIndexChange={setIndex}
         containerStyle={s.container}
       >
@@ -202,7 +251,7 @@ export function NavigationScreen({
         </Tabs.Tab>
         {nested ? (
           <Tabs.Tab name="profile" label="Profile" icon={<User />}>
-            <Profile />
+            <Profile screenLeft={screenLeft} />
           </Tabs.Tab>
         ) : (
           <Tabs.Tab name="library" label="Library" icon={<Library />}>
