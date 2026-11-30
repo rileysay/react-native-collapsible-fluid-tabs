@@ -184,7 +184,59 @@ const X_AVATAR = 86;
 /** How far the avatar reaches up over the banner. */
 const X_AVATAR_OVERLAP = 36;
 const X_COVER = PHOTOS[2]!.source;
+/** How blurred the banner gets, and how far a scroll takes it there. */
+const X_BLUR = 14;
+const X_BLUR_OVER = X_BANNER + 40;
 const noop = () => {};
+
+/**
+ * The banner. Under the floating bar it does not scroll away with the rest of
+ * the header. It stays where it is while the profile slides up over it, until
+ * only the strip under the bar is left, and it blurs as that happens. From
+ * there the bar draws that same strip itself. Nothing is blurred live: a
+ * blurred copy fades in over the sharp one.
+ */
+function XBanner({
+  bleed,
+  scrollY,
+}: {
+  bleed: number;
+  scrollY?: SharedValue<number>;
+}) {
+  const held = bleed > 0 && scrollY;
+  const stay = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateY: held ? Math.max(0, Math.min(X_BANNER, scrollY.value)) : 0,
+      },
+    ],
+  }));
+  const blur = useAnimatedStyle(() => ({
+    opacity: held
+      ? interpolate(scrollY.value, [0, X_BLUR_OVER], [0, 1], 'clamp')
+      : 0,
+  }));
+  return (
+    <Animated.View
+      style={[
+        s.cover,
+        bleed > 0 && { height: bleed + X_BANNER, marginTop: -bleed },
+        stay,
+      ]}
+    >
+      <Image
+        source={X_COVER}
+        accessibilityLabel="Mountain lake profile cover"
+        style={s.fill}
+      />
+      <Animated.Image
+        source={X_COVER}
+        blurRadius={X_BLUR}
+        style={[s.xBlurred, blur]}
+      />
+    </Animated.View>
+  );
+}
 
 /** A round button that floats over the banner. */
 function FloatingButton({
@@ -231,9 +283,11 @@ function XAvatar({ scrollY }: { scrollY?: SharedValue<number> }) {
 }
 
 /**
- * The floating buttons, pinned over the top of the screen. Once the banner
- * has scrolled up until its bottom edge meets this bar's, the bar shows that
- * same strip of it, so the banner seems to stop there, and the name fades in.
+ * The floating buttons, pinned over the top of the screen. Once the profile
+ * has slid up to this bar's bottom edge, the bar draws the strip of banner
+ * that is under it, and the profile goes on up behind that. It is the same
+ * part of the picture the banner was showing there, so nothing changes but
+ * the blur, and the name fades in.
  */
 function XTopBar({
   scrollY,
@@ -247,13 +301,8 @@ function XTopBar({
   const strip = useAnimatedStyle(() => ({
     opacity: scrollY.value >= X_BANNER ? 1 : 0,
   }));
-  const shade = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      scrollY.value,
-      [X_BANNER, X_BANNER + 60],
-      [0, 0.45],
-      'clamp'
-    ),
+  const blur = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [0, X_BLUR_OVER], [0, 1], 'clamp'),
   }));
   // The name comes in as the one in the header goes under the bar.
   const title = useAnimatedStyle(() => {
@@ -267,7 +316,11 @@ function XTopBar({
           source={X_COVER}
           style={[s.xStripCover, { height: height + X_BANNER }]}
         />
-        <Animated.View style={[s.xShade, shade]} />
+        <Animated.Image
+          source={X_COVER}
+          blurRadius={X_BLUR}
+          style={[s.xStripCover, { height: height + X_BANNER }, blur]}
+        />
       </Animated.View>
       <View
         style={[s.xBarRow, { marginTop: insets.top }]}
@@ -317,102 +370,98 @@ export function ProfileHeader({
     <View style={s.header}>
       {isX ? (
         <>
-          <Image
-            source={X_COVER}
-            accessibilityLabel="Mountain lake profile cover"
-            style={[
-              s.cover,
-              bleed > 0 && { height: bleed + X_BANNER, marginTop: -bleed },
-            ]}
-          />
-          <View style={s.xProfileTop}>
-            <XAvatar scrollY={bleed > 0 ? scrollY : undefined} />
-            <View style={s.xActions}>
-              <Button
-                label={notified ? 'Turn off notifications' : 'Notify me'}
-                onPress={() => setNotified((value) => !value)}
-                selected={notified}
-                style={s.xAction}
-              >
-                <Bell
-                  size={20}
-                  color={colors.ink}
-                  weight={notified ? 'Filled' : 'Outline'}
-                  accessible={false}
-                  aria-hidden
-                />
-              </Button>
-              <Button label="Share profile" onPress={noop} style={s.xAction}>
-                <Upload
-                  size={20}
-                  color={colors.ink}
-                  accessible={false}
-                  aria-hidden
-                />
-              </Button>
-            </View>
-          </View>
-          <View style={s.xBio}>
-            <View style={s.profileNameRow}>
-              <Text
-                style={s.profileName}
-                accessibilityLabel="Rowan Miles, verified"
-              >
-                Rowan Miles
-              </Text>
-              <Verified
-                size={20}
-                color="#1d9bf0"
-                weight="Filled"
-                accessible={false}
-                aria-hidden
-              />
-            </View>
-            <Text style={s.handle}>@rowanmiles</Text>
-            <Text style={s.bio}>
-              Taking the long way home.{'\n'}Photos, field notes, and a little
-              fresh air.
-            </Text>
-            <View style={s.profileDetails}>
-              <View style={s.profileDetail}>
-                <Location
-                  size={14}
-                  color={colors.muted}
-                  accessible={false}
-                  aria-hidden
-                />
-                <Text style={s.location}>Brisbane, Australia</Text>
-              </View>
-              <View style={s.profileDetail}>
-                <Calendar
-                  size={14}
-                  color={colors.muted}
-                  accessible={false}
-                  aria-hidden
-                />
-                <Text style={s.location}>Joined March 2018</Text>
+          <XBanner bleed={bleed} scrollY={scrollY} />
+          {/* Painted after the banner, so it slides up over it. */}
+          <View style={s.xBody}>
+            <View style={s.xProfileTop}>
+              <XAvatar scrollY={bleed > 0 ? scrollY : undefined} />
+              <View style={s.xActions}>
+                <Button
+                  label={notified ? 'Turn off notifications' : 'Notify me'}
+                  onPress={() => setNotified((value) => !value)}
+                  selected={notified}
+                  style={s.xAction}
+                >
+                  <Bell
+                    size={20}
+                    color={colors.ink}
+                    weight={notified ? 'Filled' : 'Outline'}
+                    accessible={false}
+                    aria-hidden
+                  />
+                </Button>
+                <Button label="Share profile" onPress={noop} style={s.xAction}>
+                  <Upload
+                    size={20}
+                    color={colors.ink}
+                    accessible={false}
+                    aria-hidden
+                  />
+                </Button>
               </View>
             </View>
-            <View style={s.xStats}>
-              <Text style={s.statText}>
-                <Text style={s.bold}>284</Text> Following
+            <View style={s.xBio}>
+              <View style={s.profileNameRow}>
+                <Text
+                  style={s.profileName}
+                  accessibilityLabel="Rowan Miles, verified"
+                >
+                  Rowan Miles
+                </Text>
+                <Verified
+                  size={20}
+                  color="#1d9bf0"
+                  weight="Filled"
+                  accessible={false}
+                  aria-hidden
+                />
+              </View>
+              <Text style={s.handle}>@rowanmiles</Text>
+              <Text style={s.bio}>
+                Taking the long way home.{'\n'}Photos, field notes, and a little
+                fresh air.
               </Text>
-              <Text style={s.statText}>
-                <Text style={s.bold}>12.8K</Text> Followers
-              </Text>
-            </View>
-            <View style={s.xButtons}>
-              <Button onPress={noop} style={[s.xButton, s.xOutline]}>
-                Message
-              </Button>
-              <Button
-                onPress={() => setFollowing((value) => !value)}
-                selected={following}
-                dark={!following}
-                style={s.xButton}
-              >
-                {following ? 'Following' : 'Follow'}
-              </Button>
+              <View style={s.profileDetails}>
+                <View style={s.profileDetail}>
+                  <Location
+                    size={14}
+                    color={colors.muted}
+                    accessible={false}
+                    aria-hidden
+                  />
+                  <Text style={s.location}>Brisbane, Australia</Text>
+                </View>
+                <View style={s.profileDetail}>
+                  <Calendar
+                    size={14}
+                    color={colors.muted}
+                    accessible={false}
+                    aria-hidden
+                  />
+                  <Text style={s.location}>Joined March 2018</Text>
+                </View>
+              </View>
+              <View style={s.xStats}>
+                <Text style={s.statText}>
+                  <Text style={s.bold}>284</Text> Following
+                </Text>
+                <Text style={s.statText}>
+                  <Text style={s.bold}>12.8K</Text> Followers
+                </Text>
+              </View>
+              <View style={s.xButtons}>
+                <Button onPress={noop} style={[s.xButton, s.xOutline]}>
+                  Message
+                </Button>
+                <Button
+                  onPress={() => setFollowing((value) => !value)}
+                  selected={following}
+                  dark={!following}
+                  style={s.xButton}
+                >
+                  {following ? 'Following' : 'Follow'}
+                </Button>
+              </View>
             </View>
           </View>
         </>
@@ -747,17 +796,17 @@ const s = StyleSheet.create({
     bottom: 0,
     overflow: 'hidden',
   },
-  // The banner's own size, with its bottom edge on the bar's, as the banner
-  // itself lies at the moment this strip takes over from it.
-  xStripCover: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-  xShade: {
+  // The banner's own size, from the top of the screen, which is where the
+  // banner itself lies when this strip takes over from it.
+  xStripCover: { position: 'absolute', left: 0, right: 0, top: 0 },
+  xBlurred: {
     position: 'absolute',
     top: 0,
     left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: '#000',
+    width: '100%',
+    height: '100%',
   },
+  xBody: { backgroundColor: '#fff' },
   xBarRow: {
     height: X_BAR,
     paddingHorizontal: 12,
@@ -766,13 +815,25 @@ const s = StyleSheet.create({
     gap: 10,
   },
   xBarTitle: { flex: 1, minWidth: 0, paddingHorizontal: 6 },
+  // The banner is not darkened under the name, so the name carries a shadow
+  // to stay readable over a pale part of it.
   xBarName: {
     fontSize: 17,
     fontWeight: '800',
     letterSpacing: -0.3,
     color: '#fff',
+    textShadowColor: '#00000099',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
   },
-  xBarPosts: { fontSize: 12, color: '#ffffffcc', marginTop: 1 },
+  xBarPosts: {
+    fontSize: 12,
+    color: '#fff',
+    marginTop: 1,
+    textShadowColor: '#00000099',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
+  },
   demoBadge: {
     borderWidth: 1,
     borderColor: colors.line,
