@@ -17,7 +17,7 @@ export interface CollapsibleHeader {
   collapseProgress: DerivedValue<number>;
   /** Pinned header height (excludes the safe-area top inset). */
   pinnedHeaderHeight: number;
-  /** Tab bar height. */
+  /** Tab bar height kept above the pages: 0 when the bar is drawn at the bottom. */
   tabBarHeight: number;
   /** Reserved top inset (the device safe area unless Container.topInset overrides it). */
   topInset: number;
@@ -25,8 +25,8 @@ export interface CollapsibleHeader {
   minHeaderHeight: number;
   /**
    * Fixed chrome height when the collapsing header is fully collapsed
-   * (pinned header + top inset + min header + tab bar). Handy for positioning a
-   * custom sticky element or a RefreshControl.
+   * (pinned header + top inset + min header + the tab bar when it is at the
+   * top). Handy for positioning a custom sticky element or a RefreshControl.
    */
   contentTop: number;
 }

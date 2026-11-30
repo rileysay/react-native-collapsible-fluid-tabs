@@ -57,8 +57,16 @@ export interface DefaultTabBarColors {
   badgeText?: string;
 }
 
-/** Props for {@link DefaultTabBar}, including state supplied by the container. */
-export interface DefaultTabBarProps extends TabBarRenderProps {
+/**
+ * Props for {@link DefaultTabBar}, including state supplied by the container.
+ * `tabBarPosition` and `bottomInset` may be left out when the bar is rendered
+ * with props that did not come from a container: it is then drawn as a bar
+ * at the top.
+ */
+export interface DefaultTabBarProps
+  extends
+    Omit<TabBarRenderProps, 'tabBarPosition' | 'bottomInset'>,
+    Partial<Pick<TabBarRenderProps, 'tabBarPosition' | 'bottomInset'>> {
   /** Overrides for the default light tab-bar palette. */
   colors?: DefaultTabBarColors;
   /** Side padding inside the pill container. Default 16. */
@@ -101,7 +109,11 @@ const AnimatedScrollView = Animated.createAnimatedComponent(ScrollView);
 const TabGestureDetector =
   Platform.OS === 'web' ? GestureDetector : VirtualGestureDetector;
 
-/** Pill tab bar that follows paging and header collapse; accepts the container's renderTabBar props. */
+/**
+ * Pill tab bar that follows paging and, at the top, header collapse; accepts
+ * the container's renderTabBar props. With `tabBarPosition="bottom"` it stays
+ * put above the bottom safe-area inset, which its background fills.
+ */
 export function DefaultTabBar(props: DefaultTabBarProps) {
   const {
     tabs,
@@ -115,7 +127,9 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
     pagerOffset,
     pillWidth,
     tabBarHeight,
+    tabBarPosition = 'top',
     topInset,
+    bottomInset = 0,
     pinnedHeaderHeight,
     minHeaderHeight,
     pullDownBehavior,
@@ -168,9 +182,12 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
 
   // The bar's position is a value of its own. Once the header above it has
   // collapsed as far as it goes it stops changing, and the style is left alone
-  // for the rest of the scroll.
+  // for the rest of the scroll. At the bottom the bar does not move with the
+  // header: nothing of the scroll is read, so nothing runs as a list scrolls.
+  const atBottom = tabBarPosition === 'bottom';
   const wrapY = useDerivedValue(() => {
     'worklet';
+    if (atBottom) return 0;
     const offset = getHeaderScrollOffset(
       activeIndex.value,
       tabCount,
@@ -208,15 +225,28 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
   return (
     <Animated.View
       onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)}
-      style={[
-        styles.wrap,
-        {
-          top: topOffset,
-          height: tabBarHeight,
-          backgroundColor: c.background,
-        },
-        wrapStyle,
-      ]}
+      style={
+        atBottom
+          ? [
+              styles.wrapBottom,
+              {
+                // The bar itself sits above the inset; its background runs on
+                // down to the edge behind it.
+                height: tabBarHeight + bottomInset,
+                paddingBottom: bottomInset,
+                backgroundColor: c.background,
+              },
+            ]
+          : [
+              styles.wrap,
+              {
+                top: topOffset,
+                height: tabBarHeight,
+                backgroundColor: c.background,
+              },
+              wrapStyle,
+            ]
+      }
     >
       {isScrollable ? (
         <ScrollableBar {...shared} containerWidth={containerWidth} />
@@ -547,6 +577,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // In the container's bottom slot, which already pins it to the bottom edge.
+  wrapBottom: {
     alignItems: 'center',
     justifyContent: 'center',
   },

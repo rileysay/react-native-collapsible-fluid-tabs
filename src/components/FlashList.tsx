@@ -115,8 +115,8 @@ function TabsFlashListInner<T>(
 
   // Static per layout (no shared values), so a plain View — an animated
   // style here would register a do-nothing Reanimated mapper per page.
-  // Just the safe-area inset + breathing room: the tab bar is top chrome and
-  // never overlaps the list bottom.
+  // The container's bottom inset + breathing room. That inset is the safe
+  // area, and the height of any tab bar drawn over the bottom of the pages.
   const footerSpacerHeight = bottomInset + FOOTER_GAP;
 
   const userListHeader = props.ListHeaderComponent;

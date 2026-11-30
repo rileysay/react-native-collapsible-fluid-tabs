@@ -128,7 +128,7 @@ function NativeHost({ activeIndex, paging, ...props }: SingleHeaderHostProps) {
 /** The container root: a plain View unless native header scroll is registered. */
 export const SingleHeaderHost: React.ForwardRefExoticComponent<
   SingleHeaderHostProps & React.RefAttributes<HostRef>
-> = forwardRef<HostRef, SingleHeaderHostProps>(function SingleHeaderHost(
+> = forwardRef<HostRef, SingleHeaderHostProps>(function SingleHeaderHostInner(
   { activeIndex, paging, ...props },
   ref
 ) {
@@ -143,6 +143,8 @@ export const SingleHeaderHost: React.ForwardRefExoticComponent<
   // The native host's instance is deliberately not exposed as a View element.
   return <NativeHost {...props} activeIndex={activeIndex} paging={paging} />;
 });
+// The name React shows for it, in the component tree and in warnings.
+SingleHeaderHost.displayName = 'SingleHeaderHost';
 
 /** Registers one list's native scroll view with the host. */
 export function SingleHeaderPage({ children }: { children: ReactNode }) {

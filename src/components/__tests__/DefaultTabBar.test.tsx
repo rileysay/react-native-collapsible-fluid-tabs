@@ -77,6 +77,9 @@ type Bar = {
   pagerOffset: number;
   pillWidth: number;
   colors: DefaultTabBarProps['colors'];
+  /** Where the container draws the bar, and the safe-area inset under it. */
+  position: DefaultTabBarProps['tabBarPosition'];
+  bottomInset: number;
 };
 
 let root: Root;
@@ -94,6 +97,8 @@ function render(bar: Partial<Bar> = {}) {
     pagerOffset = 1,
     pillWidth = 90,
     colors,
+    position,
+    bottomInset,
   } = bar;
   jest.mocked(Animated.View).mockClear();
   act(() => {
@@ -115,6 +120,8 @@ function render(bar: Partial<Bar> = {}) {
         pullDownBehavior={stretch ? 'stretch' : 'static'}
         onTabPress={jest.fn()}
         colors={colors}
+        tabBarPosition={position}
+        bottomInset={bottomInset}
       />
     );
   });
@@ -237,6 +244,51 @@ describe('where the bar sits under the header', () => {
     pageY.value = 900;
     scrollY.value = 900;
     expect(barY()).toBeCloseTo(60);
+  });
+});
+
+describe('a bar drawn at the bottom', () => {
+  /** The style of the bar's own frame: the one that gives its height. */
+  const frame = () =>
+    styleOf(
+      ([, second]) =>
+        typeof second === 'object' && second !== null && 'height' in second
+    );
+
+  it.each([0, 80, 500, -40])(
+    'stays where the container puts it with the list scrolled %s',
+    (scroll) => {
+      render({ position: 'bottom', scroll, stretch: true });
+      const [placed, sized, ...animated] = frame();
+      // Not pinned under the header, and with nothing to move it.
+      expect(placed).not.toHaveProperty('position');
+      expect(sized).not.toHaveProperty('top');
+      expect(animated).toEqual([]);
+    }
+  );
+
+  it('sits above the bottom inset, which its background fills', () => {
+    render({ position: 'bottom', bottomInset: 34 });
+    expect(frame()[1]).toEqual({
+      height: 90,
+      paddingBottom: 34,
+      backgroundColor: '#ffffff',
+    });
+  });
+
+  it('is as tall as the room kept for it where there is no inset', () => {
+    render({ position: 'bottom' });
+    expect(frame()[1]).toMatchObject({ height: 56, paddingBottom: 0 });
+  });
+
+  it('still slides its pill with the pager', () => {
+    render({ position: 'bottom', pillWidth: 100, pagerOffset: 1.5 });
+    expect(workedOut(pill()[3])).toEqual({ transform: [{ translateX: 153 }] });
+  });
+
+  it('is drawn at the top when it is told "top", as when it is told nothing', () => {
+    render({ position: 'top', header: 200, scroll: 80 });
+    expect(barY()).toBeCloseTo(120);
   });
 });
 

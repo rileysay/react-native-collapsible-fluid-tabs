@@ -55,6 +55,8 @@ export type {
   HeaderRenderProps,
   PullDownBehavior,
   SwipeGestureTopInset,
+  TabBarPosition,
+  SwipeAttempt,
   SpringConfig,
   TabsRef,
 } from './types';

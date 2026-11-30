@@ -81,7 +81,7 @@ type NativeScrollProps = React.ComponentPropsWithRef<typeof ScrollView>;
 export const NativeChromeScrollView = forwardRef<
   React.ComponentRef<typeof ScrollView>,
   ScrollViewProps
->(function NativeChromeScrollView(props, ref) {
+>(function NativeChromeScrollViewInner(props, ref) {
   if (Platform.OS !== 'ios') return <ScrollView {...props} ref={ref} />;
   return (
     <ScrollView {...props} ref={ref} removeClippedSubviews={false}>
@@ -90,6 +90,8 @@ export const NativeChromeScrollView = forwardRef<
     </ScrollView>
   );
 });
+// The name React shows for it, in the component tree and in warnings.
+NativeChromeScrollView.displayName = 'NativeChromeScrollView';
 
 // Preserve caller refs, native events, RefreshControl and list bookkeeping.
 // The wrapper is stable so ordinary renders never remount the native scroller.

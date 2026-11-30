@@ -117,6 +117,27 @@ export function touchCentreShift(
 }
 
 /**
+ * Whether a pager on page `index` of `tabCount`, or on its way there, has a
+ * page for a sideways swipe to go to. `translationX` is the swipe's travel:
+ * above 0 it heads for the page before, otherwise for the page after.
+ */
+export function hasPageToward(
+  index: number,
+  tabCount: number,
+  translationX: number
+): boolean {
+  'worklet';
+  const current = clampTabIndex(index, tabCount);
+  return translationX > 0 ? current > 0 : current < tabCount - 1;
+}
+
+/**
+ * How much of the finger's movement a page follows once it is past the first
+ * or last page.
+ */
+export const RUBBER_BAND_RESISTANCE = 0.3;
+
+/**
  * Apply rubber-band resistance once a value moves past its bounds, so dragging
  * beyond the first / last page feels springy rather than hard-stopped.
  */
@@ -124,12 +145,29 @@ export function rubberBand(
   raw: number,
   minX: number,
   maxX: number,
-  resistance: number = 0.3
+  resistance: number = RUBBER_BAND_RESISTANCE
 ): number {
   'worklet';
   if (raw > maxX) return maxX + (raw - maxX) * resistance;
   if (raw < minX) return minX + (raw - minX) * resistance;
   return raw;
+}
+
+/**
+ * The value rubberBand was given to come out as `banded`: where a page drawn
+ * past its bounds would be had it followed the finger all the way. A value
+ * within the bounds is returned as it is.
+ */
+export function undoRubberBand(
+  banded: number,
+  minX: number,
+  maxX: number,
+  resistance: number = RUBBER_BAND_RESISTANCE
+): number {
+  'worklet';
+  if (banded > maxX) return maxX + (banded - maxX) / resistance;
+  if (banded < minX) return minX + (banded - minX) / resistance;
+  return banded;
 }
 
 /** Scroll distance over which the collapsible header may collapse. */

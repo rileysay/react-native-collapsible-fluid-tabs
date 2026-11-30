@@ -1,12 +1,15 @@
 import {
+  RUBBER_BAND_RESISTANCE,
   clampTabIndex,
   collapseTranslateY,
   getHeaderCollapseRange,
   getHeaderScrollOffset,
+  hasPageToward,
   releaseTravel,
   resolveSnapIndex,
   rubberBand,
   touchCentreShift,
+  undoRubberBand,
 } from '../paging';
 
 const PAGE = 300;
@@ -211,6 +214,76 @@ describe('rubberBand', () => {
 
   it('honors a custom resistance factor', () => {
     expect(rubberBand(100, -600, 0, 0.5)).toBeCloseTo(50);
+  });
+
+  it('follows three tenths of the way past a bound unless told otherwise', () => {
+    expect(RUBBER_BAND_RESISTANCE).toBe(0.3);
+    expect(rubberBand(200, -600, 0)).toBeCloseTo(200 * RUBBER_BAND_RESISTANCE);
+  });
+});
+
+describe('undoRubberBand', () => {
+  it('passes values through when inside bounds', () => {
+    expect(undoRubberBand(-150, -600, 0)).toBe(-150);
+    expect(undoRubberBand(0, -600, 0)).toBe(0);
+    expect(undoRubberBand(-600, -600, 0)).toBe(-600);
+  });
+
+  it('gives where a page drawn past the max bound would be without resistance', () => {
+    expect(undoRubberBand(30, -600, 0)).toBeCloseTo(100);
+  });
+
+  it('gives where a page drawn past the min bound would be without resistance', () => {
+    expect(undoRubberBand(-630, -600, 0)).toBeCloseTo(-700);
+  });
+
+  it('honors a custom resistance factor', () => {
+    expect(undoRubberBand(50, -600, 0, 0.5)).toBeCloseTo(100);
+    expect(undoRubberBand(-650, -600, 0, 0.5)).toBeCloseTo(-700);
+  });
+
+  it.each([-900, -700, -600.5, -600, -300, 0, 0.5, 45, 400])(
+    'gives back what rubberBand was given, for %s',
+    (raw) => {
+      expect(undoRubberBand(rubberBand(raw, -600, 0), -600, 0)).toBeCloseTo(
+        raw
+      );
+      expect(
+        undoRubberBand(rubberBand(raw, -600, 0, 0.5), -600, 0, 0.5)
+      ).toBeCloseTo(raw);
+    }
+  );
+});
+
+describe('hasPageToward', () => {
+  it('has a page before every page but the first, for a swipe back', () => {
+    expect(hasPageToward(0, 3, 16)).toBe(false);
+    expect(hasPageToward(1, 3, 16)).toBe(true);
+    expect(hasPageToward(2, 3, 1)).toBe(true);
+  });
+
+  it('has a page after every page but the last, for a swipe on', () => {
+    expect(hasPageToward(0, 3, -16)).toBe(true);
+    expect(hasPageToward(1, 3, -1)).toBe(true);
+    expect(hasPageToward(2, 3, -16)).toBe(false);
+  });
+
+  it('takes a touch that has not moved sideways as a swipe on', () => {
+    expect(hasPageToward(0, 3, 0)).toBe(true);
+    expect(hasPageToward(2, 3, 0)).toBe(false);
+  });
+
+  it('has no page either way in a pager of one page, or of none', () => {
+    for (const tabCount of [0, 1]) {
+      expect(hasPageToward(0, tabCount, 16)).toBe(false);
+      expect(hasPageToward(0, tabCount, -16)).toBe(false);
+    }
+  });
+
+  it('goes by the nearest page for an index that is not one', () => {
+    expect(hasPageToward(-1, 3, 16)).toBe(false);
+    expect(hasPageToward(7, 3, -16)).toBe(false);
+    expect(hasPageToward(NaN, 3, 16)).toBe(false);
   });
 });
 

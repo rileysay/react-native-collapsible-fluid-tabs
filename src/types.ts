@@ -48,10 +48,20 @@ export interface TabBarRenderProps {
   pillWidth: SharedValue<number>;
   /** Pinned header height, excluding `topInset`. */
   pinnedHeaderHeight: number;
-  /** Reserved tab bar height. Custom tab bars should fit this height. */
+  /**
+   * Reserved tab bar height. Custom tab bars should fit this height. At the
+   * bottom it is the room the lists leave for the bar, above `bottomInset`.
+   */
   tabBarHeight: number;
+  /** Where the container draws the bar: above the pages or over their bottom edge. */
+  tabBarPosition: TabBarPosition;
   /** Reserved top inset. */
   topInset: number;
+  /**
+   * The device's bottom safe-area inset, which the lists also leave room for.
+   * A bar at the bottom pads itself by it, or floats that far above the edge.
+   */
+  bottomInset: number;
   /** Minimum visible height of the collapsible header once chrome collapse finishes. */
   minHeaderHeight: number;
   /** Chrome behavior while the list is pulled below its start. */
@@ -92,6 +102,16 @@ export interface HeaderRenderProps {
 export type PullDownBehavior = 'stretch' | 'static';
 /** Pager start exclusion configured by {@link ContainerProps.swipeGestureTopInset}. */
 export type SwipeGestureTopInset = 'auto' | number;
+/** Where the tab bar is drawn, selected by {@link ContainerProps.tabBarPosition}. */
+export type TabBarPosition = 'top' | 'bottom';
+
+/** A sideways swipe, as {@link ContainerProps.canSwipe} is asked about it. */
+export interface SwipeAttempt {
+  /** How far the touch has moved sideways: negative towards the next page, positive towards the one before. */
+  translationX: number;
+  /** Where on the screen, from its left edge, the touch came down. */
+  startX: number;
+}
 
 /** Configuration for the coordinated header, tab bar, and tab pages. */
 export interface ContainerProps {
@@ -121,8 +141,26 @@ export interface ContainerProps {
    * Defaults to 0 (header may collapse fully). Clamped to the measured header height.
    */
   minHeaderHeight?: number;
-  /** Reserved tab bar height in layout units. Defaults to 56. */
+  /**
+   * Reserved tab bar height in layout units. Defaults to 56. With
+   * `tabBarPosition="bottom"` it is the room every list leaves below its
+   * content for the bar, on top of the bottom safe-area inset. For a bar
+   * that floats, that is its height and how far above the inset it sits.
+   */
   tabBarHeight?: number;
+  /**
+   * Where the tab bar is drawn. `'top'` (default) puts it under the header,
+   * where it rides up as the header collapses. `'bottom'` draws it once over
+   * the bottom edge of the container, above the pages, as bottom navigation:
+   * nothing is reserved for it at the top, it stays put while the header
+   * collapses, and every list, including those of a container nested in one
+   * of the pages, leaves `tabBarHeight` below its content to scroll clear of
+   * it. A swipe between pages cannot start in the strip kept for the bar:
+   * `tabBarHeight` and the bottom safe-area inset, up from the bottom edge.
+   * A container nested in one of the pages draws a bottom bar of its own
+   * above this one.
+   */
+  tabBarPosition?: TabBarPosition;
   /** Tab to start on. Defaults to 0; rounded and clamped to the available pages. Read once at mount. */
   initialIndex?: number;
   /**
@@ -144,7 +182,13 @@ export interface ContainerProps {
    * behavior). Defaults to `true`; set `false` to make re-taps inert.
    */
   scrollToTopOnTabPress?: boolean;
-  /** Custom tab bar; omit for the default pill bar, or return null to hide it. Set tabBarHeight to 0 to remove its reserved space. */
+  /**
+   * Custom tab bar; omit for the default pill bar, or return null to hide it.
+   * Set tabBarHeight to 0 to remove its reserved space. With
+   * `tabBarPosition="bottom"` it is rendered in a slot pinned to the bottom
+   * edge, where it can fill the width or float: `bottomInset` in its props is
+   * the safe-area inset to keep clear of.
+   */
   renderTabBar?: (props: TabBarRenderProps) => ReactNode;
   /** Style for the outer container. Give it a bounded width and height. */
   containerStyle?: StyleProp<ViewStyle>;
@@ -172,8 +216,9 @@ export interface ContainerProps {
   /**
    * Top area where the horizontal pager pan should not activate. `'auto'`
    * (default) follows the currently visible pinned header, safe-area inset,
-   * collapsible header, and tab bar. A number reserves a fixed area instead.
-   * Pass `0` to allow pager swipes from the full page height.
+   * collapsible header, and the tab bar when it is at the top. A number
+   * reserves a fixed area instead. Pass `0` to allow pager swipes from the
+   * top of the page down.
    */
   swipeGestureTopInset?: SwipeGestureTopInset;
   /**
@@ -184,27 +229,38 @@ export interface ContainerProps {
    */
   swipeEdgeMargin?: number;
   /**
-   * A worklet asked, once a touch is seen to be a sideways swipe, whether this
-   * pager takes it. `translationX` is how far the touch has moved sideways
-   * (negative towards the next page) and `startX` where on the screen it came
-   * down. Return `false` to leave the swipe to another pager, such as the one
-   * this container sits in a page of.
+   * A worklet that narrows which sideways swipes this pager takes. It is
+   * asked once a touch is seen to be a sideways swipe: `translationX` is how
+   * far the touch has moved sideways (negative towards the next page) and
+   * `startX` where on the screen it came down. Return `false` to turn the
+   * swipe down.
    *
-   * Of two containers, one in a page of the other, only one takes any one
-   * touch unless the inner one is given `canSwipe`. Given it, the two
-   * recognize alongside each other, and it is for `canSwipe` to keep them
-   * apart: give both containers one, written so that exactly one of the two
-   * says yes to any swipe. Where both say yes, both pagers can move at once.
+   * Containers nested in each other's pages share swipes without it. A swipe
+   * that starts on the inner pager is the inner pager's while it has a tab
+   * that way. From its first tab going back, or its last tab going forward,
+   * the swipe goes to the outer pager when that one, or a pager it sits in
+   * in turn, has a page that way; when none has, the inner pager keeps it and
+   * stretches past its end as a pager on its own does. A touch that came down
+   * outside the inner pager, or one made while the outer pager is on its way
+   * to another page, is the outer pager's. Only one of them moves for any one
+   * touch.
+   *
+   * So `canSwipe` is for the swipes the rule would give this pager and it
+   * should not have. Whatever an inner pager turns down goes to the outer
+   * one: returning `false` for a swipe back that starts at the left edge of
+   * the screen hands just those over. An outer pager is asked only about
+   * swipes the pagers inside it have left to it.
    *
    * It is called on the UI thread, so it must be a worklet: start it with the
    * `'worklet'` directive. A plain function throws when the pager calls it on
    * iOS and Android. Keep it the same function between renders, defined
    * outside the component or wrapped in `useCallback`, because a new one sets
-   * the pager's gesture up again. An inner pager also asks it with a
+   * this pager's gesture up again, and that of every pager it sits in. It can
+   * be asked more than once about one touch, and is also asked with a
    * `translationX` of 1 and -1, to learn whether a swipe either way from
-   * `startX` would be its own, so it should have no side effects.
+   * `startX` would be this pager's, so it should have no side effects.
    */
-  canSwipe?: (swipe: { translationX: number; startX: number }) => boolean;
+  canSwipe?: (swipe: SwipeAttempt) => boolean;
   /**
    * Spring for the settle after a swipe is let go. Programmatic navigation
    * uses a timing animation.
@@ -283,6 +339,15 @@ export interface TabsRef {
   getIndex: () => number;
 }
 
+/**
+ * One pager's pan, as the pagers in its pages know it: its handler tag, and
+ * whether it is moving a swipe.
+ */
+export interface PagerPan {
+  handlerTag: number;
+  panning: DerivedValue<boolean>;
+}
+
 export interface InternalTabsContextValue {
   scrollY: SharedValue<number>;
   headerHeight: SharedValue<number>;
@@ -293,15 +358,22 @@ export interface InternalTabsContextValue {
    * above the last index while it is dragged or springing back past an end. */
   pagerPosition: DerivedValue<number>;
   /** True while the pager is moving a swipe. A pager in one of this pager's
-   * pages takes no swipe of its own meanwhile. */
-  pagerPanning: SharedValue<boolean>;
+   * pages takes no swipe of its own meanwhile. Only the pager writes it. */
+  pagerPanning: DerivedValue<boolean>;
   pillWidth: SharedValue<number>;
   pinnedHeaderHeight: number;
   headerHeightValue: number;
+  /** The height kept for the tab bar above the pages, which the lists' top
+   * spacers include: 0 when the bar is drawn at the bottom. */
   tabBarHeight: number;
   topInset: number;
   minHeaderHeight: number;
+  /** The room every list leaves below its content: the bottom safe-area
+   * inset and `bottomBarsHeight`. */
   bottomInset: number;
+  /** The room kept for tab bars drawn at the bottom: this container's, when
+   * its bar is there, and that of every container it sits in a page of. */
+  bottomBarsHeight: number;
   minPageContentHeight: number;
   listRefs: AnimatedRef<any>[];
   listMounted: SharedValue<boolean>[];
@@ -316,10 +388,26 @@ export interface InternalTabsContextValue {
   /** Per-tab Native gestures wrapping each scroll view. They `requireToFail`
    * the pager pan so the list stays frozen during a horizontal page swipe. */
   listNativeGestures: any[];
-  /** Native refresh controls wait for the same horizontal direction decision.
-   * A pager in one of this pager's pages has its lists wait for it too and,
-   * given canSwipe, recognizes alongside it, by its handler tag. */
+  /** Native refresh controls wait for the same horizontal direction decision. */
   pagerPanGesture: any;
+  /** This pager's pan, then that of every pager it sits in a page of, nearest
+   * first. A pager in one of this pager's pages recognizes alongside each of
+   * them and has its lists wait for each of them, by handler tag, and takes
+   * no swipe of its own while one of them is moving one. */
+  pagerPans: PagerPan[];
+  /** How a pager in one of this pager's pages says which swipes it takes, so
+   * this one leaves them alone. It hands over a worklet that answers for
+   * itself and for the pagers in its own pages, and gets back the function
+   * that takes the worklet out again. */
+  registerNestedPager: (
+    takesSwipe: (swipe: SwipeAttempt) => boolean
+  ) => () => void;
+  /** A worklet. Whether this pager is on page `index`, or on its way to it,
+   * and every pager it sits in is likewise on the page that holds it. */
+  headsToPage: (index: number) => boolean;
+  /** A worklet. Whether this pager, or one it sits in a page of, swipes and
+   * has a page for a swipe that has moved `translationX` sideways to go to. */
+  canMoveToward: (translationX: number) => boolean;
   /** Vertical chrome scrolling and Android stretched pull. Tab-bar taps wait
    * for it to fail so a drag cannot also select a tab on release. */
   pullPanGesture: any;
