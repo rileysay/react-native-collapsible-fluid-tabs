@@ -16,8 +16,10 @@ import {
   useTapGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
+  useSharedValue,
   type DerivedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -377,6 +379,7 @@ function XTabBar({ selectedIndex, ...props }: ProfileTabBarProps) {
     topInset,
     tabBarHeight,
     pagerOffset,
+    activeIndex,
     tabs,
     onTabPress,
   } = props;
@@ -385,12 +388,45 @@ function XTabBar({ selectedIndex, ...props }: ProfileTabBarProps) {
   // How wide each tab's name is when all of it shows.
   const [names, setNames] = useState<number[]>([]);
   const wrap = useTabBarPosition(props);
+  // A tap on a tab further away than the next one slides the pager past the
+  // pages between. Their names stay shut meanwhile: only the tab being left
+  // and the one being gone to change. jumpFrom is the page such a slide set
+  // out from, or -1 when the pager is not on one.
+  const jumpFrom = useSharedValue(-1);
+  const jumpTo = useSharedValue(-1);
+  useAnimatedReaction(
+    () => activeIndex.value,
+    (target, previous) => {
+      if (previous === null || previous === target) return;
+      const origin = Math.round(pagerOffset.value);
+      jumpFrom.value = Math.abs(target - origin) > 1 ? origin : -1;
+      jumpTo.value = target;
+    }
+  );
+  useAnimatedReaction(
+    () =>
+      jumpFrom.value >= 0 && Math.abs(pagerOffset.value - jumpTo.value) < 0.001,
+    (arrived) => {
+      if (arrived) jumpFrom.value = -1;
+    }
+  );
   const layout = useDerivedValue<XTabLayout>(() => {
     const offset = Math.max(0, Math.min(count - 1, pagerOffset.value));
+    const from = jumpFrom.value;
+    const to = jumpTo.value;
+    const jumping =
+      from >= 0 && to !== from && (offset - from) * (offset - to) <= 0;
+    const travelled = jumping ? (offset - from) / (to - from) : 0;
     const shown: number[] = [];
     let taken = 0;
     for (let i = 0; i < count; i++) {
-      const part = Math.max(0, 1 - Math.abs(offset - i));
+      const part = jumping
+        ? i === from
+          ? 1 - travelled
+          : i === to
+            ? travelled
+            : 0
+        : Math.max(0, 1 - Math.abs(offset - i));
       shown.push(part);
       taken += X_ICON + part * (X_GAP + (names[i] ?? 0));
     }
