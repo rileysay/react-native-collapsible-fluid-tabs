@@ -6,222 +6,238 @@ import Svg, { Rect } from 'react-native-svg';
 import { ArrowUpRight } from 'reicon-react-native/icons/ArrowUpRight';
 import { InstagramBrandIcon, XBrandIcon } from './brand-icons';
 import { PHOTOS } from './demo';
+import { useDragScroll } from './useDragScroll';
 
 export function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // In the browser preview, a mouse drag scrolls the list as a finger would.
+  const drag = useDragScroll();
   return (
-    <ScrollView
-      style={s.page}
-      contentContainerStyle={[
-        s.content,
-        { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 },
-      ]}
-    >
-      <View style={s.masthead}>
-        <View style={s.wordmark}>
-          <Svg
-            width={30}
-            height={30}
-            viewBox="0 0 30 30"
-            accessible={false}
-            aria-hidden
-          >
-            <Rect x={2} y={4} width={7} height={17} rx={3.5} fill="#171717" />
-            <Rect
-              x={11.5}
-              y={9}
-              width={7}
-              height={17}
-              rx={3.5}
-              fill="#171717"
-            />
-            <Rect x={21} y={4} width={7} height={17} rx={3.5} fill="#171717" />
-          </Svg>
-          <Text style={s.brand}>
-            fluid<Text style={s.brandLight}>tabs</Text>.
-          </Text>
-        </View>
-      </View>
-      <View style={s.intro}>
-        <Text accessibilityRole="header" style={s.title}>
-          Examples
-        </Text>
-      </View>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Open X demo"
-        onPress={() => router.push('/x')}
-        style={({ pressed }) => [s.card, s.xCard, pressed && s.pressed]}
+    <View ref={drag} style={s.page}>
+      <ScrollView
+        style={s.page}
+        contentContainerStyle={[
+          s.content,
+          { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 },
+        ]}
       >
-        <View style={s.cardCopy}>
-          <View style={s.cardTop}>
-            <Text style={s.number}>01 / FEED</Text>
-            <ArrowUpRight
-              size={20}
-              color="#171717"
+        <View style={s.masthead}>
+          <View style={s.wordmark}>
+            <Svg
+              width={30}
+              height={30}
+              viewBox="0 0 30 30"
               accessible={false}
               aria-hidden
-            />
+            >
+              <Rect x={2} y={4} width={7} height={17} rx={3.5} fill="#171717" />
+              <Rect
+                x={11.5}
+                y={9}
+                width={7}
+                height={17}
+                rx={3.5}
+                fill="#171717"
+              />
+              <Rect
+                x={21}
+                y={4}
+                width={7}
+                height={17}
+                rx={3.5}
+                fill="#171717"
+              />
+            </Svg>
+            <Text style={s.brand}>
+              fluid<Text style={s.brandLight}>tabs</Text>.
+            </Text>
           </View>
-          <View style={s.cardTitleRow}>
-            <XBrandIcon />
-          </View>
-          <Text style={s.cardDescription}>
-            Collapsing profile header{'\n'}with a tabbed feed.
+        </View>
+        <View style={s.intro}>
+          <Text accessibilityRole="header" style={s.title}>
+            Examples
           </Text>
         </View>
-        <View style={s.xPreview} pointerEvents="none">
-          <View style={s.xLogo}>
-            <XBrandIcon size={31} />
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open X demo"
+          onPress={() => router.push('/x')}
+          style={({ pressed }) => [s.card, s.xCard, pressed && s.pressed]}
+        >
+          <View style={s.cardCopy}>
+            <View style={s.cardTop}>
+              <Text style={s.number}>01 / FEED</Text>
+              <ArrowUpRight
+                size={20}
+                color="#171717"
+                accessible={false}
+                aria-hidden
+              />
+            </View>
+            <View style={s.cardTitleRow}>
+              <XBrandIcon />
+            </View>
+            <Text style={s.cardDescription}>
+              Collapsing profile header{'\n'}with a tabbed feed.
+            </Text>
           </View>
-          <View style={s.previewPost}>
-            <View style={s.previewAvatar} />
-            <View style={s.previewLines}>
+          <View style={s.xPreview} pointerEvents="none">
+            <View style={s.xLogo}>
+              <XBrandIcon size={31} />
+            </View>
+            <View style={s.previewPost}>
+              <View style={s.previewAvatar} />
+              <View style={s.previewLines}>
+                <View style={s.line} />
+                <View style={s.lineShort} />
+              </View>
+            </View>
+            <View style={s.previewPhoto}>
+              <Image source={PHOTOS[2]!.source} style={s.fillImage} />
+            </View>
+          </View>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open Instagram demo"
+          onPress={() => router.push('/instagram')}
+          style={({ pressed }) => [
+            s.card,
+            s.instagramCard,
+            pressed && s.pressed,
+          ]}
+        >
+          <View style={s.cardCopy}>
+            <View style={s.cardTop}>
+              <Text style={s.number}>02 / GRID</Text>
+              <ArrowUpRight
+                size={20}
+                color="#171717"
+                accessible={false}
+                aria-hidden
+              />
+            </View>
+            <View style={s.cardTitleRow}>
+              <InstagramBrandIcon />
+              <Text style={s.cardTitle}>Instagram</Text>
+            </View>
+            <Text style={s.cardDescription}>
+              Photo grid with{'\n'}custom tabs.
+            </Text>
+          </View>
+          <View style={s.photoStack} pointerEvents="none">
+            <Image source={PHOTOS[1]!.source} style={s.stackedBack} />
+            <Image source={PHOTOS[0]!.source} style={s.stackedFront} />
+          </View>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open Lab"
+          onPress={() => router.push('/lab')}
+          style={({ pressed }) => [s.card, s.labCard, pressed && s.pressed]}
+        >
+          <View style={s.cardCopy}>
+            <View style={s.cardTop}>
+              <Text style={[s.number, s.labMuted]}>03 / LISTS</Text>
+              <ArrowUpRight
+                size={20}
+                color="#ededed"
+                accessible={false}
+                aria-hidden
+              />
+            </View>
+            <Text style={[s.cardTitle, s.labText]}>Lab</Text>
+            <Text style={[s.cardDescription, s.labMuted]}>
+              Compare list adapters{'\n'}and header settings.
+            </Text>
+          </View>
+          <View style={s.sliders} pointerEvents="none">
+            {[0, 1, 2].map((i) => (
+              <View key={i} style={s.sliderTrack}>
+                <View style={[s.sliderKnob, { left: [40, 12, 60][i] }]} />
+              </View>
+            ))}
+          </View>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open bottom navigation demo"
+          onPress={() => router.push('/navigation')}
+          style={({ pressed }) => [
+            s.card,
+            s.navigationCard,
+            pressed && s.pressed,
+          ]}
+        >
+          <View style={s.cardCopy}>
+            <View style={s.cardTop}>
+              <Text style={s.number}>04 / NAVIGATION</Text>
+              <ArrowUpRight
+                size={20}
+                color="#171717"
+                accessible={false}
+                aria-hidden
+              />
+            </View>
+            <Text style={s.cardTitle}>Bottom navigation</Text>
+            <Text style={s.cardDescription}>
+              Bottom tabs with{'\n'}a floating bar.
+            </Text>
+          </View>
+          <View style={s.barPreview} pointerEvents="none">
+            <View style={s.barPreviewHighlight} />
+            {[0, 1, 2].map((i) => (
+              <View key={i} style={[s.barDot, i === 0 && s.barDotActive]} />
+            ))}
+          </View>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open nested tabs demo"
+          onPress={() => router.push('/nested')}
+          style={({ pressed }) => [s.card, s.nestedCard, pressed && s.pressed]}
+        >
+          <View style={s.cardCopy}>
+            <View style={s.cardTop}>
+              <Text style={s.number}>05 / NESTED</Text>
+              <ArrowUpRight
+                size={20}
+                color="#171717"
+                accessible={false}
+                aria-hidden
+              />
+            </View>
+            <Text style={s.cardTitle}>Nested tabs</Text>
+            <Text style={s.cardDescription}>
+              Top tabs inside{'\n'}a bottom tab.
+            </Text>
+          </View>
+          <View style={s.nestedPreview} pointerEvents="none">
+            <View style={s.nestedTrack}>
+              <View style={s.nestedThumb} />
+            </View>
+            <View style={s.nestedLines}>
               <View style={s.line} />
               <View style={s.lineShort} />
             </View>
-          </View>
-          <View style={s.previewPhoto}>
-            <Image source={PHOTOS[2]!.source} style={s.fillImage} />
-          </View>
-        </View>
-      </Pressable>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Open Instagram demo"
-        onPress={() => router.push('/instagram')}
-        style={({ pressed }) => [s.card, s.instagramCard, pressed && s.pressed]}
-      >
-        <View style={s.cardCopy}>
-          <View style={s.cardTop}>
-            <Text style={s.number}>02 / GRID</Text>
-            <ArrowUpRight
-              size={20}
-              color="#171717"
-              accessible={false}
-              aria-hidden
-            />
-          </View>
-          <View style={s.cardTitleRow}>
-            <InstagramBrandIcon />
-            <Text style={s.cardTitle}>Instagram</Text>
-          </View>
-          <Text style={s.cardDescription}>
-            Photo grid with{'\n'}custom tabs.
-          </Text>
-        </View>
-        <View style={s.photoStack} pointerEvents="none">
-          <Image source={PHOTOS[1]!.source} style={s.stackedBack} />
-          <Image source={PHOTOS[0]!.source} style={s.stackedFront} />
-        </View>
-      </Pressable>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Open Lab"
-        onPress={() => router.push('/lab')}
-        style={({ pressed }) => [s.card, s.labCard, pressed && s.pressed]}
-      >
-        <View style={s.cardCopy}>
-          <View style={s.cardTop}>
-            <Text style={[s.number, s.labMuted]}>03 / LISTS</Text>
-            <ArrowUpRight
-              size={20}
-              color="#ededed"
-              accessible={false}
-              aria-hidden
-            />
-          </View>
-          <Text style={[s.cardTitle, s.labText]}>Lab</Text>
-          <Text style={[s.cardDescription, s.labMuted]}>
-            Compare list adapters{'\n'}and header settings.
-          </Text>
-        </View>
-        <View style={s.sliders} pointerEvents="none">
-          {[0, 1, 2].map((i) => (
-            <View key={i} style={s.sliderTrack}>
-              <View style={[s.sliderKnob, { left: [40, 12, 60][i] }]} />
+            <View style={s.nestedBar}>
+              {[0, 1, 2].map((i) => (
+                <View
+                  key={i}
+                  style={[s.nestedDot, i === 2 && s.nestedDotActive]}
+                />
+              ))}
             </View>
-          ))}
-        </View>
-      </Pressable>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Open bottom navigation demo"
-        onPress={() => router.push('/navigation')}
-        style={({ pressed }) => [
-          s.card,
-          s.navigationCard,
-          pressed && s.pressed,
-        ]}
-      >
-        <View style={s.cardCopy}>
-          <View style={s.cardTop}>
-            <Text style={s.number}>04 / NAVIGATION</Text>
-            <ArrowUpRight
-              size={20}
-              color="#171717"
-              accessible={false}
-              aria-hidden
-            />
           </View>
-          <Text style={s.cardTitle}>Bottom navigation</Text>
-          <Text style={s.cardDescription}>
-            Bottom tabs with{'\n'}a floating bar.
-          </Text>
-        </View>
-        <View style={s.barPreview} pointerEvents="none">
-          <View style={s.barPreviewHighlight} />
-          {[0, 1, 2].map((i) => (
-            <View key={i} style={[s.barDot, i === 0 && s.barDotActive]} />
-          ))}
-        </View>
-      </Pressable>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Open nested tabs demo"
-        onPress={() => router.push('/nested')}
-        style={({ pressed }) => [s.card, s.nestedCard, pressed && s.pressed]}
-      >
-        <View style={s.cardCopy}>
-          <View style={s.cardTop}>
-            <Text style={s.number}>05 / NESTED</Text>
-            <ArrowUpRight
-              size={20}
-              color="#171717"
-              accessible={false}
-              aria-hidden
-            />
-          </View>
-          <Text style={s.cardTitle}>Nested tabs</Text>
-          <Text style={s.cardDescription}>
-            Top tabs inside{'\n'}a bottom tab.
-          </Text>
-        </View>
-        <View style={s.nestedPreview} pointerEvents="none">
-          <View style={s.nestedTrack}>
-            <View style={s.nestedThumb} />
-          </View>
-          <View style={s.nestedLines}>
-            <View style={s.line} />
-            <View style={s.lineShort} />
-          </View>
-          <View style={s.nestedBar}>
-            {[0, 1, 2].map((i) => (
-              <View
-                key={i}
-                style={[s.nestedDot, i === 2 && s.nestedDotActive]}
-              />
-            ))}
-          </View>
-        </View>
-      </Pressable>
-    </ScrollView>
+        </Pressable>
+      </ScrollView>
+    </View>
   );
 }
 
