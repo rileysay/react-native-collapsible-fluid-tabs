@@ -1,19 +1,29 @@
-import { memo, useCallback, useState } from 'react';
-import { Image, Modal, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useState, type ReactNode } from 'react';
+import { Image, Modal, StatusBar, StyleSheet, Text, View } from 'react-native';
 import {
   GestureHandlerRootView,
   RefreshControl,
   Touchable,
 } from 'react-native-gesture-handler';
+import Animated, {
+  interpolate,
+  useAnimatedStyle,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import ArrowLeft from 'reicon-react-native/icons/ArrowLeft';
+import Bell from 'reicon-react-native/icons/Bell';
 import Calendar from 'reicon-react-native/icons/Calendar';
 import ChartBar from 'reicon-react-native/icons/ChartBar';
 import Heart from 'reicon-react-native/icons/Heart';
 import Location from 'reicon-react-native/icons/Location';
 import MessageCircle from 'reicon-react-native/icons/MessageCircle';
+import MoreH from 'reicon-react-native/icons/MoreH';
 import Play from 'reicon-react-native/icons/Play';
 import Repeat from 'reicon-react-native/icons/Repeat';
+import Search from 'reicon-react-native/icons/Search';
 import Sun from 'reicon-react-native/icons/Sun';
+import Upload from 'reicon-react-native/icons/Upload';
 import Verified from 'reicon-react-native/icons/Verified';
 import X from 'reicon-react-native/icons/X';
 import {
@@ -163,14 +173,143 @@ export const PhotoTile = memo(function PhotoTileInner({
   );
 });
 
+// The X profile has no bar of its own at the top. Its banner runs up under the
+// status bar, and the buttons float over it in a bar this tall below the
+// status bar.
+const X_BAR = 52;
+/** How much of the banner shows below that bar before anything has scrolled. */
+const X_BANNER = 64;
+const X_AVATAR = 86;
+/** How far the avatar reaches up over the banner. */
+const X_AVATAR_OVERLAP = 36;
+const X_COVER = PHOTOS[2]!.source;
+const noop = () => {};
+
+/** A round button that floats over the banner. */
+function FloatingButton({
+  label,
+  onPress = noop,
+  children,
+}: {
+  label: string;
+  onPress?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button label={label} onPress={onPress} style={s.floating}>
+      {children}
+    </Button>
+  );
+}
+
+/**
+ * The avatar shrinks towards its bottom left corner as the banner scrolls
+ * away, so that it has let go of the banner by the time the banner's last
+ * strip stops under the floating buttons.
+ */
+function XAvatar({ scrollY }: { scrollY?: SharedValue<number> }) {
+  const shrink = useAnimatedStyle(() => ({
+    transform: [
+      {
+        scale: scrollY
+          ? interpolate(
+              scrollY.value,
+              [0, X_BANNER],
+              [1, (X_AVATAR - X_AVATAR_OVERLAP) / X_AVATAR],
+              'clamp'
+            )
+          : 1,
+      },
+    ],
+  }));
+  return (
+    <Animated.View style={[s.xAvatar, shrink]}>
+      <Avatar size={X_AVATAR} />
+    </Animated.View>
+  );
+}
+
+/**
+ * The floating buttons, pinned over the top of the screen. Once the banner
+ * has scrolled up until its bottom edge meets this bar's, the bar shows that
+ * same strip of it, so the banner seems to stop there, and the name fades in.
+ */
+function XTopBar({
+  scrollY,
+  onBack,
+}: {
+  scrollY: SharedValue<number>;
+  onBack: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const height = insets.top + X_BAR;
+  const strip = useAnimatedStyle(() => ({
+    opacity: scrollY.value >= X_BANNER ? 1 : 0,
+  }));
+  const shade = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      scrollY.value,
+      [X_BANNER, X_BANNER + 60],
+      [0, 0.45],
+      'clamp'
+    ),
+  }));
+  // The name comes in as the one in the header goes under the bar.
+  const title = useAnimatedStyle(() => {
+    const shown = interpolate(scrollY.value, [124, 160], [0, 1], 'clamp');
+    return { opacity: shown, transform: [{ translateY: (1 - shown) * 8 }] };
+  });
+  return (
+    <View style={{ height }} pointerEvents="box-none">
+      <Animated.View pointerEvents="none" style={[s.xStrip, strip]}>
+        <Image
+          source={X_COVER}
+          style={[s.xStripCover, { height: height + X_BANNER }]}
+        />
+        <Animated.View style={[s.xShade, shade]} />
+      </Animated.View>
+      <View
+        style={[s.xBarRow, { marginTop: insets.top }]}
+        pointerEvents="box-none"
+      >
+        <FloatingButton label="Back to examples" onPress={onBack}>
+          <ArrowLeft size={20} color="#fff" accessible={false} aria-hidden />
+        </FloatingButton>
+        <Animated.View style={[s.xBarTitle, title]} pointerEvents="none">
+          <Text style={s.xBarName} numberOfLines={1}>
+            Rowan Miles
+          </Text>
+          <Text style={s.xBarPosts}>128 posts</Text>
+        </Animated.View>
+        <FloatingButton label="More">
+          <MoreH size={20} color="#fff" accessible={false} aria-hidden />
+        </FloatingButton>
+        <FloatingButton label="Search">
+          <Search size={20} color="#fff" accessible={false} aria-hidden />
+        </FloatingButton>
+      </View>
+    </View>
+  );
+}
+
 export function ProfileHeader({
   variant,
   onOpen,
+  bleed = 0,
+  scrollY,
 }: {
   variant: 'x' | 'instagram';
   onOpen?: (photo: Photo) => void;
+  /**
+   * How far the X banner runs up past the top of the header, under a bar
+   * pinned above it. With none, the banner is an ordinary strip.
+   */
+  bleed?: number;
+  /** The active list's scroll position, which the X avatar shrinks by. */
+  scrollY?: SharedValue<number>;
 }) {
   const [following, setFollowing] = useState(false);
+  const [notified, setNotified] = useState(false);
   const [about, setAbout] = useState(false);
   const isX = variant === 'x';
   return (
@@ -178,20 +317,39 @@ export function ProfileHeader({
       {isX ? (
         <>
           <Image
-            source={PHOTOS[2]!.source}
+            source={X_COVER}
             accessibilityLabel="Mountain lake profile cover"
-            style={s.cover}
+            style={[
+              s.cover,
+              bleed > 0 && { height: bleed + X_BANNER, marginTop: -bleed },
+            ]}
           />
           <View style={s.xProfileTop}>
-            <Avatar size={86} />
-            <Button
-              onPress={() => setFollowing((value) => !value)}
-              selected={following}
-              dark={!following}
-              style={s.follow}
-            >
-              {following ? 'Following' : 'Follow'}
-            </Button>
+            <XAvatar scrollY={bleed > 0 ? scrollY : undefined} />
+            <View style={s.xActions}>
+              <Button
+                label={notified ? 'Turn off notifications' : 'Notify me'}
+                onPress={() => setNotified((value) => !value)}
+                selected={notified}
+                style={s.xAction}
+              >
+                <Bell
+                  size={20}
+                  color={colors.ink}
+                  weight={notified ? 'Filled' : 'Outline'}
+                  accessible={false}
+                  aria-hidden
+                />
+              </Button>
+              <Button label="Share profile" onPress={noop} style={s.xAction}>
+                <Upload
+                  size={20}
+                  color={colors.ink}
+                  accessible={false}
+                  aria-hidden
+                />
+              </Button>
+            </View>
           </View>
           <View style={s.xBio}>
             <View style={s.profileNameRow}>
@@ -241,6 +399,19 @@ export function ProfileHeader({
               <Text style={s.statText}>
                 <Text style={s.bold}>12.8K</Text> Followers
               </Text>
+            </View>
+            <View style={s.xButtons}>
+              <Button onPress={noop} style={[s.xButton, s.xOutline]}>
+                Message
+              </Button>
+              <Button
+                onPress={() => setFollowing((value) => !value)}
+                selected={following}
+                dark={!following}
+                style={s.xButton}
+              >
+                {following ? 'Following' : 'Follow'}
+              </Button>
             </View>
           </View>
         </>
@@ -382,27 +553,38 @@ export function ProfileScreen({
   const refresh2 = useDemoRefresh();
   const refresh3 = useDemoRefresh();
   const isX = variant === 'x';
+  const insets = useSafeAreaInsets();
+  // On X the container starts at the very top of the screen, and the bar
+  // pinned there is see-through, so the banner shows under the status bar.
+  const xBar = insets.top + X_BAR;
   const renderHeader = useCallback(
-    () => <ProfileHeader variant={variant} onOpen={setPhoto} />,
-    [variant]
+    ({ scrollY }: HeaderRenderProps) => (
+      <ProfileHeader
+        variant={variant}
+        onOpen={setPhoto}
+        bleed={isX ? xBar : 0}
+        scrollY={scrollY}
+      />
+    ),
+    [variant, isX, xBar]
   );
   const renderPinnedHeader = useCallback(
-    ({ topInset }: HeaderRenderProps) => (
-      <View style={[s.pinned, { paddingTop: topInset }]}>
-        <View style={s.pinnedRow}>
-          <BackButton onPress={onBack} />
-          <View style={s.pinnedName}>
-            <Text style={s.pinnedTitle}>
-              {isX ? 'Rowan Miles' : 'rowanmiles'}
-            </Text>
-            {isX ? <Text style={s.pinnedSubtitle}>128 posts</Text> : null}
-          </View>
-          <View style={s.demoBadge}>
-            <Text style={s.demoBadgeText}>{isX ? 'X' : 'IG'} DEMO</Text>
+    ({ topInset, scrollY }: HeaderRenderProps) =>
+      isX ? (
+        <XTopBar scrollY={scrollY} onBack={onBack} />
+      ) : (
+        <View style={[s.pinned, { paddingTop: topInset }]}>
+          <View style={s.pinnedRow}>
+            <BackButton onPress={onBack} />
+            <View style={s.pinnedName}>
+              <Text style={s.pinnedTitle}>rowanmiles</Text>
+            </View>
+            <View style={s.demoBadge}>
+              <Text style={s.demoBadgeText}>IG DEMO</Text>
+            </View>
           </View>
         </View>
-      </View>
-    ),
+      ),
     [isX, onBack]
   );
   const renderTabBar = useCallback(
@@ -423,12 +605,15 @@ export function ProfileScreen({
   );
   return (
     <View style={s.screen}>
+      {/* White over the banner, and over the strip of it that stays. */}
+      {isX ? <StatusBar barStyle="light-content" /> : null}
       <Tabs.Container
         index={index}
         onIndexChange={setIndex}
         renderHeader={renderHeader}
         renderPinnedHeader={renderPinnedHeader}
-        pinnedHeaderHeight={56}
+        topInset={isX ? 0 : undefined}
+        pinnedHeaderHeight={isX ? xBar : 56}
         renderTabBar={renderTabBar}
         tabBarHeight={52}
         estimatedHeaderHeight={355}
@@ -541,7 +726,49 @@ const s = StyleSheet.create({
     fontWeight: '800',
     color: colors.ink,
   },
-  pinnedSubtitle: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  floating: {
+    minWidth: 36,
+    minHeight: 36,
+    width: 36,
+    height: 36,
+    paddingHorizontal: 0,
+    borderRadius: 18,
+    backgroundColor: '#00000080',
+  },
+  xStrip: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    overflow: 'hidden',
+  },
+  // The banner's own size, with its bottom edge on the bar's, as the banner
+  // itself lies at the moment this strip takes over from it.
+  xStripCover: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  xShade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#000',
+  },
+  xBarRow: {
+    height: X_BAR,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  xBarTitle: { flex: 1, minWidth: 0, paddingHorizontal: 6 },
+  xBarName: {
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    color: '#fff',
+  },
+  xBarPosts: { fontSize: 12, color: '#ffffffcc', marginTop: 1 },
   demoBadge: {
     borderWidth: 1,
     borderColor: colors.line,
@@ -558,14 +785,29 @@ const s = StyleSheet.create({
   },
   cover: { width: '100%', height: 132 },
   xProfileTop: {
-    marginTop: -31,
-    paddingHorizontal: 16,
+    marginTop: -X_AVATAR_OVERLAP,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
   },
-  follow: { marginBottom: 2, minWidth: 98 },
-  xBio: { paddingHorizontal: 16, paddingTop: 9, paddingBottom: 16 },
+  xAvatar: { transformOrigin: 'left bottom' },
+  xActions: { flexDirection: 'row', gap: 8, marginBottom: 2 },
+  xAction: {
+    minWidth: 40,
+    minHeight: 40,
+    width: 40,
+    height: 40,
+    paddingHorizontal: 0,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#cfd9d4',
+    backgroundColor: '#fff',
+  },
+  xBio: { paddingHorizontal: 16, paddingTop: 9, paddingBottom: 14 },
+  xButtons: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  xButton: { flex: 1, minHeight: 42, borderRadius: 21 },
+  xOutline: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#cfd9d4' },
   profileNameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   profileName: {
     fontSize: 23,

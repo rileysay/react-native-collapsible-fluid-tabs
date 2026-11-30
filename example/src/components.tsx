@@ -24,7 +24,10 @@ import {
 } from 'react-native-collapsible-fluid-tabs';
 import ArrowLeft from 'reicon-react-native/icons/ArrowLeft';
 import ClapperboardPlay from 'reicon-react-native/icons/ClapperboardPlay';
+import DocumentText from 'reicon-react-native/icons/DocumentText';
 import Grid from 'reicon-react-native/icons/Grid';
+import Heart from 'reicon-react-native/icons/Heart';
+import MessageCircle from 'reicon-react-native/icons/MessageCircle';
 import UserSquare from 'reicon-react-native/icons/UserSquare';
 import { PHOTOS } from './demo';
 
@@ -173,6 +176,23 @@ export function TaggedIcon({ active = true }: { active?: boolean }) {
   );
 }
 
+// The X profile's tabs, in page order: posts, replies, media, likes. Only
+// the selected one spells its name out beside its icon.
+const X_TAB_ICONS = [DocumentText, MessageCircle, ClapperboardPlay, Heart];
+
+function XTabIcon({ index, active }: { index: number; active: boolean }) {
+  const Icon = X_TAB_ICONS[index];
+  if (!Icon) return null;
+  return (
+    <Icon
+      accessible={false}
+      aria-hidden
+      size={22}
+      color={active ? colors.ink : '#6c767c'}
+    />
+  );
+}
+
 const TapDetector =
   Platform.OS === 'web' ? GestureDetector : VirtualGestureDetector;
 
@@ -181,12 +201,15 @@ function ProfileTab({
   selected,
   label,
   icon,
+  showLabel = false,
   onTabPress,
 }: {
   index: number;
   selected: boolean;
   label: string;
   icon?: ReactNode;
+  /** Write the label beside the icon. Without an icon the label always shows. */
+  showLabel?: boolean;
   onTabPress: (index: number) => void;
 }) {
   const { pullPanGesture } = useTabsContext();
@@ -229,11 +252,12 @@ function ProfileTab({
           : {})}
         style={s.profileTab}
       >
-        {icon ?? (
+        {icon}
+        {!icon || showLabel ? (
           <Text style={[s.tabText, selected && s.tabTextSelected]}>
             {label}
           </Text>
-        )}
+        ) : null}
       </View>
     </TapDetector>
   );
@@ -291,13 +315,21 @@ export function ProfileTabBar({
     >
       {tabs.map((tab, i) => {
         const Icon = icons?.[i];
+        const selected = selectedIndex === i;
         return (
           <ProfileTab
             key={tab.name}
             index={i}
             label={tab.label ?? tab.name}
-            selected={selectedIndex === i}
-            icon={Icon ? <Icon active={selectedIndex === i} /> : undefined}
+            selected={selected}
+            icon={
+              Icon ? (
+                <Icon active={selected} />
+              ) : variant === 'x' ? (
+                <XTabIcon index={i} active={selected} />
+              ) : undefined
+            }
+            showLabel={variant === 'x' && selected}
             onTabPress={onTabPress}
           />
         );
@@ -349,6 +381,8 @@ const s = StyleSheet.create({
   profileTab: {
     flex: 1,
     minHeight: 48,
+    flexDirection: 'row',
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -361,7 +395,12 @@ const s = StyleSheet.create({
     height: 4,
     alignItems: 'center',
   },
-  marker: { width: 38, height: 4, borderRadius: 2, backgroundColor: '#1d9bf0' },
+  marker: {
+    width: 72,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: colors.ink,
+  },
   instagramMarker: {
     backgroundColor: colors.ink,
     width: '100%',
