@@ -44,7 +44,7 @@ const renderLabTabBar = (props: TabBarRenderProps) => (
   />
 );
 
-const LabRow = memo(function LabRow({ item }: { item: Photo }) {
+const LabRow = memo(function LabRowInner({ item }: { item: Photo }) {
   return (
     <View style={s.photoRow}>
       <View style={[s.rowPhoto, { backgroundColor: item.color }]}>

@@ -43,7 +43,7 @@ import {
   type Post,
 } from './demo';
 
-const PostCard = memo(function PostCard({
+const PostCard = memo(function PostCardInner({
   item,
   reply = false,
 }: {
@@ -111,12 +111,14 @@ const PostCard = memo(function PostCard({
     </View>
   );
 });
-const renderPost = ({ item }: { item: Post }) => <PostCard item={item} />;
-const renderReply = ({ item }: { item: Post }) => (
+export const renderPost = ({ item }: { item: Post }) => (
+  <PostCard item={item} />
+);
+export const renderReply = ({ item }: { item: Post }) => (
   <PostCard item={item} reply />
 );
 
-export const PhotoTile = memo(function PhotoTile({
+export const PhotoTile = memo(function PhotoTileInner({
   item,
   onOpen,
   reels = false,
@@ -161,12 +163,12 @@ export const PhotoTile = memo(function PhotoTile({
   );
 });
 
-function ProfileHeader({
+export function ProfileHeader({
   variant,
   onOpen,
 }: {
   variant: 'x' | 'instagram';
-  onOpen: (photo: Photo) => void;
+  onOpen?: (photo: Photo) => void;
 }) {
   const [following, setFollowing] = useState(false);
   const [about, setAbout] = useState(false);
@@ -304,7 +306,7 @@ function ProfileHeader({
                 accessible
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${photo.title} highlight`}
-                onPress={() => onOpen(photo)}
+                onPress={() => onOpen?.(photo)}
                 activeOpacity={0.75}
                 style={s.story}
               >

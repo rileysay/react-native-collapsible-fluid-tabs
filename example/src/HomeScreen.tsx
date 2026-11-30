@@ -148,6 +148,79 @@ export function HomeScreen() {
           ))}
         </View>
       </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open bottom navigation demo"
+        onPress={() => router.push('/navigation')}
+        style={({ pressed }) => [
+          s.card,
+          s.navigationCard,
+          pressed && s.pressed,
+        ]}
+      >
+        <View style={s.cardCopy}>
+          <View style={s.cardTop}>
+            <Text style={s.number}>04 / NAVIGATION</Text>
+            <ArrowUpRight
+              size={20}
+              color="#171717"
+              accessible={false}
+              aria-hidden
+            />
+          </View>
+          <Text style={s.cardTitle}>Bottom navigation</Text>
+          <Text style={s.cardDescription}>
+            Bottom tabs with{'\n'}a floating bar.
+          </Text>
+        </View>
+        <View style={s.barPreview} pointerEvents="none">
+          <View style={s.barPreviewHighlight} />
+          {[0, 1, 2].map((i) => (
+            <View key={i} style={[s.barDot, i === 0 && s.barDotActive]} />
+          ))}
+        </View>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open nested tabs demo"
+        onPress={() => router.push('/nested')}
+        style={({ pressed }) => [s.card, s.nestedCard, pressed && s.pressed]}
+      >
+        <View style={s.cardCopy}>
+          <View style={s.cardTop}>
+            <Text style={s.number}>05 / NESTED</Text>
+            <ArrowUpRight
+              size={20}
+              color="#171717"
+              accessible={false}
+              aria-hidden
+            />
+          </View>
+          <Text style={s.cardTitle}>Nested tabs</Text>
+          <Text style={s.cardDescription}>
+            Top tabs inside{'\n'}a bottom tab.
+          </Text>
+        </View>
+        <View style={s.nestedPreview} pointerEvents="none">
+          <View style={s.nestedTrack}>
+            <View style={s.nestedThumb} />
+          </View>
+          <View style={s.nestedLines}>
+            <View style={s.line} />
+            <View style={s.lineShort} />
+          </View>
+          <View style={s.nestedBar}>
+            {[0, 1, 2].map((i) => (
+              <View
+                key={i}
+                style={[s.nestedDot, i === 2 && s.nestedDotActive]}
+              />
+            ))}
+          </View>
+        </View>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -197,6 +270,8 @@ const s = StyleSheet.create({
     borderColor: '#e5e5e5',
   },
   labCard: { backgroundColor: '#171717', borderColor: '#171717' },
+  navigationCard: { backgroundColor: '#fff', borderColor: '#e5e5e5' },
+  nestedCard: { backgroundColor: '#f5f5f5', borderColor: '#e5e5e5' },
   cardCopy: { flex: 1, zIndex: 1 },
   cardTop: {
     flexDirection: 'row',
@@ -307,4 +382,79 @@ const s = StyleSheet.create({
     borderWidth: 4,
     borderColor: '#171717',
   },
+  barPreview: {
+    position: 'absolute',
+    right: 10,
+    bottom: 26,
+    width: 118,
+    height: 40,
+    paddingHorizontal: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    borderWidth: 1,
+    borderColor: '#e5e5e5',
+    borderRadius: 20,
+    backgroundColor: '#fff',
+    boxShadow: '0 6px 16px rgba(0, 0, 0, 0.08)',
+    transform: [{ rotate: '-7deg' }],
+  },
+  barPreviewHighlight: {
+    position: 'absolute',
+    left: 4,
+    top: 4,
+    bottom: 4,
+    width: 36,
+    borderRadius: 16,
+    backgroundColor: '#ededed',
+  },
+  barDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#d4d4d4',
+  },
+  barDotActive: { backgroundColor: '#171717' },
+  nestedPreview: {
+    position: 'absolute',
+    width: 116,
+    right: -5,
+    top: 30,
+    padding: 10,
+    gap: 9,
+    borderWidth: 1,
+    borderColor: '#e5e5e5',
+    borderRadius: 17,
+    backgroundColor: '#fff',
+    transform: [{ rotate: '7deg' }],
+  },
+  nestedTrack: {
+    height: 14,
+    padding: 2,
+    borderRadius: 7,
+    backgroundColor: '#ebebeb',
+  },
+  nestedThumb: {
+    width: '50%',
+    height: '100%',
+    borderRadius: 5,
+    backgroundColor: '#fff',
+  },
+  nestedLines: { gap: 4 },
+  nestedBar: {
+    height: 20,
+    paddingHorizontal: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    borderRadius: 10,
+    backgroundColor: '#171717',
+  },
+  nestedDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#737373',
+  },
+  nestedDotActive: { backgroundColor: '#fff' },
 });

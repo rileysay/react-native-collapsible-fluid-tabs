@@ -7,17 +7,23 @@ corepack yarn install
 corepack yarn example start --port 8082
 ```
 
-Open the example in a development build, or press `w` for web. The playground uses Expo Router (`router.push('/x')`, `/instagram`, `/lab`).
+Open the example in a development build, or press `w` for web. The playground uses Expo Router (`router.push('/x')`, `/instagram`, `/lab`, `/navigation`, `/nested`).
 
-The home screen opens three demos:
+The home screen opens five demos:
 
-| Demo        | Tabs                                        | List adapters                 |
-| ----------- | ------------------------------------------- | ----------------------------- |
-| X           | Posts, Replies, Media, Likes                | LegendList in every tab       |
-| Instagram   | Posts, Reels, Tagged                        | LegendList in every tab       |
-| Lab         | FlatList, LegendList, ScrollView, FlashList | The adapter named by each tab |
+| Demo              | Tabs                                         | List adapters                             |
+| ----------------- | -------------------------------------------- | ----------------------------------------- |
+| X                 | Posts, Replies, Media, Likes                 | LegendList in every tab                   |
+| Instagram         | Posts, Reels, Tagged                         | LegendList in every tab                   |
+| Lab               | FlatList, LegendList, ScrollView, FlashList  | The adapter named by each tab             |
+| Bottom navigation | Home, Inbox, Library                         | FlatList, FlatList, ScrollView            |
+| Nested tabs       | Home, Inbox, Profile (Posts, Replies, Media) | FlatList, FlatList, LegendList in Profile |
 
 The social profiles are illustrative layouts with fictional content. Photos are bundled for offline testing; their sources are recorded in [assets/photos/README.md](./assets/photos/README.md). The Reels tab uses still previews, not video playback. Refresh simulates a request lasting 1.5 seconds.
+
+Bottom navigation draws one container with `tabBarPosition="bottom"`. Its bar is `FloatingTabBar` in [src/FloatingTabBar.tsx](./src/FloatingTabBar.tsx), handed over through `renderTabBar`: a floating pill whose highlight follows `pagerOffset` as a page is swiped. The container's `tabBarHeight` is the room the bar takes up, so each list scrolls clear of it with no padding of its own. The screen's own bar, with the back button, sits above the container, which is given `topInset={0}`.
+
+Nested tabs is the same screen with a profile as its last page: a second container, with a collapsing header and the default tab bar at the top. Neither container is given `canSwipe`. A swipe on the profile moves its tabs while there is one that way, and moves the bottom tabs from the first tab going back. The profile's lists leave room for the bottom bar as well.
 
 In the Lab, open **Controls** from the bottom toolbar to change the pinned header, collapsing header, top inset, header dragging, paging, direction ratio, and static/stretch refresh behavior. The panel also supports programmatic refresh, jumping to the first or last tab, and restoring defaults.
 
