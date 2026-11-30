@@ -79,7 +79,7 @@ npm run check
 
 Runs route/type checking, ESLint, and a production build. The copied Expo bundle is excluded from this site's linting.
 
-With the library folder available, run `npm run docs:check` to detect stale API pages and `npm run docs:examples` to compile the complete quick-start, provider, hook, and header pass-through examples against its built declarations. Run `yarn prepare` in the library first. Partial composition snippets are illustrative and are reviewed separately.
+With the library folder available, run `npm run docs:check` to detect stale API pages and `npm run docs:examples` to compile the complete quick-start, provider, hook, and header pass-through examples, and every complete example in the bottom navigation and nested pagers guides, against its built declarations. Run `yarn prepare` in the library first. Partial composition snippets are illustrative and are reviewed separately.
 
 Search uses the site's Fumadocs index through a Beui command palette. There is no paid search service or API key. Content is also exposed at `/llms.txt`, `/llms-full.txt`, and per-page Markdown URLs.
 

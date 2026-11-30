@@ -8,12 +8,12 @@ import { demos } from '@/lib/demos';
 export const metadata: Metadata = { title: 'Examples', description: 'Try Fluid Tabs in a real interactive React Native web example.' };
 export default function Examples() {
   return <main id="main-content" className="examples-main">
-    <div className="page-heading"><h1>Examples</h1><p>Try the X, Instagram, and Lab demos with collapsing headers and swipeable tabs.</p></div>
+    <div className="page-heading"><h1>Examples</h1><p>Try the profile, bottom navigation, and nested tabs demos with collapsing headers and swipeable tabs.</p></div>
     <section className="example-workbench">
       <DemoPlayer demo={demos[0]} />
-      <div className="example-explainer"><span className="eyebrow"><span className="status-dot" /> {(demos[0].video || demos[0].image) ? 'PROFILE EXAMPLE' : 'INTERACTIVE WEB EXAMPLE'}</span><h2>Try the demos</h2><p>Open X, Instagram, or the Lab from the home screen. Each demo runs on React Native Web.</p>
+      <div className="example-explainer"><span className="eyebrow"><span className="status-dot" /> {(demos[0].video || demos[0].image) ? 'PROFILE EXAMPLE' : 'INTERACTIVE WEB EXAMPLE'}</span><h2>Try the demos</h2><p>Open any demo from the home screen. Each one runs on React Native Web.</p>
         <ol className="try-list">
-          <li><span>01</span><div><strong>Choose an example</strong><p>X shows a social profile, Instagram shows a photo grid, and the Lab provides configuration controls.</p></div></li>
+          <li><span>01</span><div><strong>Choose an example</strong><p>X shows a social profile, Instagram a photo grid, and the Lab configuration controls. Bottom navigation and Nested tabs show the container as app navigation.</p></div></li>
           <li><span>02</span><div><strong>Scroll</strong><p>Scroll the list to collapse the header while the tab bar stays visible.</p></div></li>
           <li><span>03</span><div><strong>Switch tabs</strong><p>Tap a tab or swipe horizontally to change pages.</p></div></li>
         </ol>

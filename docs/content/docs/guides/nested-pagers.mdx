@@ -1,0 +1,186 @@
+---
+title: Nested pagers
+description: Put one container inside a page of another and let them share swipes.
+---
+
+A pager is the part of a container that slides sideways between its pages. Put a `Tabs.Container` inside a `Tabs.Tab` of another and two pagers sit under one finger. They decide between themselves which of them a swipe is for. When one has nowhere to go, it hands the swipe to the other. You pass neither of them anything.
+
+The usual case is [bottom navigation](/docs/guides/bottom-navigation) with a profile as one of its pages, where the profile has a header and top tabs of its own.
+
+## Put a container in a page
+
+```tsx title="AppTabs.tsx"
+import { Text, View } from 'react-native';
+import { Tabs } from 'react-native-collapsible-fluid-tabs/core';
+
+const posts = Array.from({ length: 30 }, (_, index) => ({
+  id: String(index),
+  title: 'Post no. ' + (index + 1),
+}));
+
+function Row({ title }: { title: string }) {
+  return (
+    <View style={{ padding: 24, borderBottomWidth: 1, borderColor: '#eee' }}>
+      <Text>{title}</Text>
+    </View>
+  );
+}
+
+// The inner container: a header and top tabs, as on any profile screen.
+function ProfileTabs() {
+  return (
+    <Tabs.Container
+      renderHeader={() => (
+        <View style={{ padding: 24, backgroundColor: '#f3e9dc' }}>
+          <Text style={{ fontSize: 30, fontWeight: '600' }}>Rowan Miles</Text>
+        </View>
+      )}
+      containerStyle={{ flex: 1, backgroundColor: '#fff' }}
+    >
+      <Tabs.Tab name="posts" label="Posts">
+        <Tabs.FlatList
+          data={posts}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <Row title={item.title} />}
+        />
+      </Tabs.Tab>
+      <Tabs.Tab name="likes" label="Likes">
+        <Tabs.FlatList
+          data={posts}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <Row title={'Liked: ' + item.title} />}
+        />
+      </Tabs.Tab>
+      <Tabs.Tab name="about" label="About">
+        <Tabs.ScrollView contentContainerStyle={{ padding: 24 }}>
+          <Text>Photos and notes.</Text>
+        </Tabs.ScrollView>
+      </Tabs.Tab>
+    </Tabs.Container>
+  );
+}
+
+// The outer container: bottom navigation, with the profile as its last page.
+export function AppTabs() {
+  return (
+    <Tabs.Container
+      tabBarPosition="bottom"
+      containerStyle={{ flex: 1, backgroundColor: '#fff' }}
+    >
+      <Tabs.Tab name="home" label="Home">
+        <Tabs.FlatList
+          data={posts}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <Row title={item.title} />}
+        />
+      </Tabs.Tab>
+      <Tabs.Tab name="inbox" label="Inbox">
+        <Tabs.ScrollView contentContainerStyle={{ padding: 24 }}>
+          <Text>No messages yet.</Text>
+        </Tabs.ScrollView>
+      </Tabs.Tab>
+      <Tabs.Tab name="profile" label="Profile">
+        <ProfileTabs />
+      </Tabs.Tab>
+    </Tabs.Container>
+  );
+}
+```
+
+On Profile, a swipe forward from Posts goes to Likes. A swipe back from Posts goes to Inbox, because Posts is the first tab and the outer pager has a page before Profile. A swipe forward from About, the last tab of the last page, has nowhere to go. The inner pager stretches a little past its end and springs back.
+
+## Who takes a swipe
+
+Two words first. A swipe **forward** moves the finger to the left, towards the next page. A swipe **back** moves it to the right, towards the page before.
+
+| The swipe | Who takes it |
+| --- | --- |
+| Starts on the inner pager, which has a tab that way | The inner pager |
+| Back from the inner pager's first tab, or forward from its last, and the outer pager has a page that way | The outer pager |
+| The same, but the outer pager has no page that way either | The inner pager, which stretches past its end and springs back |
+| Starts outside the inner pager, such as on the part of a neighboring page that still shows | The outer pager |
+| Starts on the inner container's own header or top tab bar | The outer pager |
+| Made while the outer pager is on its way to another page | The outer pager |
+
+Only one pager moves for any one touch. Some of the rows need a word more:
+
+- **On its way** goes by where a pager is heading, not by whether it has stopped. A pager keeps settling for a moment after it is let go. A second swipe made while the outer pager is still sliding in to the inner pager's page is the inner pager's, if the finger is on it.
+- **The header and top tab bar** are left out by the inner container's default `swipeGestureTopInset="auto"`, which lets no swipe of its own start on them. Pass `swipeGestureTopInset={0}` to the inner container to let its swipes start there too.
+- **Has a page that way** only counts a pager that swipes. With `swipeEnabled={false}` on the outer container, a swipe out of the inner pager's first or last tab stays with the inner pager.
+
+Three containers, one inside the next, follow the same rule. A swipe out of the innermost pager's tabs goes to the first pager outwards that has a page that way.
+
+## Narrow it with canSwipe
+
+`canSwipe` is a function a container asks before its pager takes a swipe. Return `false` and the pager turns the swipe down. Whatever an inner pager turns down goes to the outer one.
+
+This profile gives a strip at the left edge of the screen to the outer pager. A swipe back that starts there moves the outer pager, whichever tab the profile is on:
+
+```tsx title="ProfileTabs.tsx"
+import { Text, View } from 'react-native';
+import {
+  Tabs,
+  type SwipeAttempt,
+} from 'react-native-collapsible-fluid-tabs/core';
+
+const EDGE = 32;
+
+// Declared outside the component, so it is the same function on every render.
+function awayFromLeftEdge({ translationX, startX }: SwipeAttempt) {
+  'worklet';
+  // A swipe back has a translationX above 0. One that starts in the strip is
+  // turned down here, which leaves it to the outer pager.
+  return !(translationX > 0 && startX < EDGE);
+}
+
+export function ProfileTabs() {
+  return (
+    <Tabs.Container
+      canSwipe={awayFromLeftEdge}
+      renderHeader={() => (
+        <View style={{ padding: 24, backgroundColor: '#f3e9dc' }}>
+          <Text style={{ fontSize: 30, fontWeight: '600' }}>Rowan Miles</Text>
+        </View>
+      )}
+      containerStyle={{ flex: 1, backgroundColor: '#fff' }}
+    >
+      <Tabs.Tab name="posts" label="Posts">
+        <Tabs.ScrollView contentContainerStyle={{ padding: 24 }}>
+          <Text>Posts</Text>
+        </Tabs.ScrollView>
+      </Tabs.Tab>
+      <Tabs.Tab name="likes" label="Likes">
+        <Tabs.ScrollView contentContainerStyle={{ padding: 24 }}>
+          <Text>Likes</Text>
+        </Tabs.ScrollView>
+      </Tabs.Tab>
+    </Tabs.Container>
+  );
+}
+```
+
+`translationX` is how far the touch has moved sideways: negative going forward, positive going back. `startX` is where the touch came down, measured from the left edge of the screen.
+
+Four rules for the function:
+
+- **It must be a worklet.** A worklet is a function that can run on the UI thread, where gestures are handled. Start it with the `'worklet'` directive. A plain function throws when the pager calls it on iOS and Android.
+- **Keep it the same function between renders.** Declare it outside the component, or wrap it in `useCallback`. A new function sets up this pager's gesture again, and that of every pager it sits in.
+- **Answer from the direction and the start.** It is also asked with a `translationX` of `1` and of `-1`, to learn whether a swipe either way from `startX` would be this pager's. It can be asked more than once about one touch.
+- **Give it no side effects.** It only answers a question.
+
+`canSwipe` can only narrow. It is not asked about a swipe that the rule has already left to another pager, so it cannot claim one. An outer pager's `canSwipe` is asked only about the swipes the pagers inside it have left. If it turns down one that an inner pager handed over from its first or last tab, no pager moves.
+
+The strip in the example is narrower than it reads. By default no pager swipe starts within 20 points of the left edge, which leaves room for the system back gesture. So with `EDGE` at 32, the outer pager gets the swipes that start 20 to 32 points in. Pass [`swipeEdgeMargin={0}`](/docs/api/container#swipeedgemargin) to both containers to use the whole strip, where the screen has no back gesture to keep clear.
+
+## Lists clear the outer bar
+
+A bar at the bottom of the outer container covers the bottom of the inner container's pages too. The inner lists allow for it: each leaves room for the bottom safe-area inset, the outer container's `tabBarHeight`, and the usual 16 points. You pass them nothing.
+
+An inner container can have its own bar at the bottom as well. It is drawn above the outer one, and the inner lists leave room for both.
+
+## Limits
+
+- **One nested container to a page.** Render it inside a `Tabs.Tab`, filling the page. The rule goes by which page the inner container sits in, which it only knows inside a page. More than one nested container in the same page is not tested.
+- **Keep the header and top tabs on the inner container.** The outer container's lists are what make room for its header, pinned header, and top tab bar. A page that holds a nested container has no such list. So the nested container does not move down for them, and an outer header does not collapse as the nested lists scroll. Give the outer container a bar at the bottom, or no bar.
+- **Use the same swipe settings on both.** Each pager judges for itself when a touch has become a sideways swipe, from `swipeActivationDistance`, `swipeFailDistance`, and `swipeDirectionRatio`. With different values they can judge the same touch differently.
+- **Nothing is handed over beside a floating bar.** The outer pager takes no swipe that starts in the strip kept for its bottom bar. With a bar that floats, the page still shows beside and under it. A swipe that starts there on the inner pager still moves the inner pager, but one it would hand to the outer pager moves nothing.

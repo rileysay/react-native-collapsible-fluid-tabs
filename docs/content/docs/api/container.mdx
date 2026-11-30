@@ -73,8 +73,6 @@ Minimum height of the collapsible header left visible after scrolling.
 The tab bar stops below this strip instead of under the top inset alone.
 Defaults to 0 (header may collapse fully). Clamped to the measured header height.
 
-> **Unreleased:** this value is merged into `main` and is not included in npm `1.5.1`.
-
 See [retaining part of the header](/docs/guides/headers#keep-part-of-the-header-visible) for the layout and custom tab-bar behavior.
 
 ## tabBarHeight
@@ -85,7 +83,33 @@ Optional
 number
 ```
 
-Reserved tab bar height in layout units. Defaults to 56.
+Reserved tab bar height in layout units. Defaults to 56. With
+`tabBarPosition="bottom"` it is the room every list leaves below its
+content for the bar, on top of the bottom safe-area inset. For a bar
+that floats, that is its height and how far above the inset it sits.
+
+## tabBarPosition
+
+Optional
+
+```ts
+TabBarPosition
+```
+
+`TabBarPosition` is `'top' | 'bottom'`.
+
+Where the tab bar is drawn. `'top'` (default) puts it under the header,
+where it rides up as the header collapses. `'bottom'` draws it once over
+the bottom edge of the container, above the pages, as bottom navigation:
+nothing is reserved for it at the top, it stays put while the header
+collapses, and every list, including those of a container nested in one
+of the pages, leaves `tabBarHeight` below its content to scroll clear of
+it. A swipe between pages cannot start in the strip kept for the bar:
+`tabBarHeight` and the bottom safe-area inset, up from the bottom edge.
+A container nested in one of the pages draws a bottom bar of its own
+above this one.
+
+See [bottom navigation](/docs/guides/bottom-navigation) for a complete screen.
 
 ## initialIndex
 
@@ -144,7 +168,11 @@ Optional
 (props: TabBarRenderProps) => ReactNode
 ```
 
-Custom tab bar; omit for the default pill bar, or return null to hide it. Set tabBarHeight to 0 to remove its reserved space.
+Custom tab bar; omit for the default pill bar, or return null to hide it.
+Set tabBarHeight to 0 to remove its reserved space. With
+`tabBarPosition="bottom"` it is rendered in a slot pinned to the bottom
+edge, where it can fill the width or float: `bottomInset` in its props is
+the safe-area inset to keep clear of.
 
 ## containerStyle
 
@@ -231,10 +259,13 @@ Optional
 SwipeGestureTopInset
 ```
 
+`SwipeGestureTopInset` is `'auto' | number`.
+
 Top area where the horizontal pager pan should not activate. `'auto'`
 (default) follows the currently visible pinned header, safe-area inset,
-collapsible header, and tab bar. A number reserves a fixed area instead.
-Pass `0` to allow pager swipes from the full page height.
+collapsible header, and the tab bar when it is at the top. A number
+reserves a fixed area instead. Pass `0` to allow pager swipes from the
+top of the page down.
 
 ## swipeEdgeMargin
 
@@ -254,28 +285,55 @@ non-finite values fall back to the default.
 Optional
 
 ```ts
-(swipe: { translationX: number; startX: number }) => boolean
+(swipe: SwipeAttempt) => boolean
 ```
 
-A worklet asked, once a touch is seen to be a sideways swipe, whether this
-pager takes it. `translationX` is how far the touch has moved sideways
-(negative towards the next page) and `startX` where on the screen it came
-down. Return `false` to leave the swipe to another pager, such as the one
-this container sits in a page of.
+A worklet that narrows which sideways swipes this pager takes. It is
+asked once a touch is seen to be a sideways swipe: `translationX` is how
+far the touch has moved sideways (negative towards the next page) and
+`startX` where on the screen it came down. Return `false` to turn the
+swipe down.
 
-Of two containers, one in a page of the other, only one takes any one
-touch unless the inner one is given `canSwipe`. Given it, the two
-recognize alongside each other, and it is for `canSwipe` to keep them
-apart: give both containers one, written so that exactly one of the two
-says yes to any swipe. Where both say yes, both pagers can move at once.
+Containers nested in each other's pages share swipes without it. A swipe
+that starts on the inner pager is the inner pager's while it has a tab
+that way. From its first tab going back, or its last tab going forward,
+the swipe goes to the outer pager when that one, or a pager it sits in
+in turn, has a page that way; when none has, the inner pager keeps it and
+stretches past its end as a pager on its own does. A touch that came down
+outside the inner pager, or one made while the outer pager is on its way
+to another page, is the outer pager's. Only one of them moves for any one
+touch.
+
+So `canSwipe` is for the swipes the rule would give this pager and it
+should not have. Whatever an inner pager turns down goes to the outer
+one: returning `false` for a swipe back that starts at the left edge of
+the screen hands just those over. An outer pager is asked only about
+swipes the pagers inside it have left to it.
 
 It is called on the UI thread, so it must be a worklet: start it with the
 `'worklet'` directive. A plain function throws when the pager calls it on
 iOS and Android. Keep it the same function between renders, defined
 outside the component or wrapped in `useCallback`, because a new one sets
-the pager's gesture up again. An inner pager also asks it with a
+this pager's gesture up again, and that of every pager it sits in. It can
+be asked more than once about one touch, and is also asked with a
 `translationX` of 1 and -1, to learn whether a swipe either way from
-`startX` would be its own, so it should have no side effects.
+`startX` would be this pager's, so it should have no side effects.
+
+See [nested pagers](/docs/guides/nested-pagers) for how containers share swipes and when to narrow them.
+
+The swipe it is asked about is a `SwipeAttempt`:
+
+### translationX
+
+`number`
+
+How far the touch has moved sideways: negative towards the next page, positive towards the one before.
+
+### startX
+
+`number`
+
+Where on the screen, from its left edge, the touch came down.
 
 ## springConfig
 
@@ -379,6 +437,8 @@ Optional
 ```ts
 PullDownBehavior
 ```
+
+`PullDownBehavior` is `'stretch' | 'static'`.
 
 How the page behaves on pull-down at the top.
 

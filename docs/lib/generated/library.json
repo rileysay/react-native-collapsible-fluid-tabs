@@ -1,10 +1,10 @@
 {
-  "version": "1.5.1",
+  "version": "2.0.0",
   "packageName": "react-native-collapsible-fluid-tabs",
   "sourceHashes": {
-    "src/types.ts": "3e1096604aa5fa75e32163e19941e59d0d80e41446740484619279951835a403",
-    "src/hooks.ts": "a673f414d1a67d4a55f0d9653368b81f5baae192fed5b6a356b3091049dc45f0",
-    "src/components/DefaultTabBar.tsx": "a7d73b6772e02c83f641fb18b0f4c6f7a6fb1e68f7dbf214b85afdaa9f77507f"
+    "src/types.ts": "6a0090d72038c7de68e2d19d5da390ccae60320027a8663c86913076f13b92a6",
+    "src/hooks.ts": "b2f473166d06de3b8e457f62a269ecedf9589ee243b3d25ce6a95c5b016441f4",
+    "src/components/DefaultTabBar.tsx": "474b9c6cd905d3d70cffaaba6bc5c69bd7278cb35241c264e8b2a6c8a0cc18a8"
   },
   "peerDependencies": {
     "@legendapp/list": ">=3.2.0",
@@ -140,7 +140,14 @@
           "name": "tabBarHeight",
           "optional": false,
           "type": "number",
-          "description": "Reserved tab bar height. Custom tab bars should fit this height.",
+          "description": "Reserved tab bar height. Custom tab bars should fit this height. At the\nbottom it is the room the lists leave for the bar, above `bottomInset`.",
+          "deprecated": null
+        },
+        {
+          "name": "tabBarPosition",
+          "optional": false,
+          "type": "TabBarPosition",
+          "description": "Where the container draws the bar: above the pages or over their bottom edge.",
           "deprecated": null
         },
         {
@@ -148,6 +155,13 @@
           "optional": false,
           "type": "number",
           "description": "Reserved top inset.",
+          "deprecated": null
+        },
+        {
+          "name": "bottomInset",
+          "optional": false,
+          "type": "number",
+          "description": "The device's bottom safe-area inset, which the lists also leave room for.\nA bar at the bottom pads itself by it, or floats that far above the edge.",
           "deprecated": null
         },
         {
@@ -241,6 +255,26 @@
         }
       ]
     },
+    "SwipeAttempt": {
+      "file": "src/types.ts",
+      "extends": [],
+      "properties": [
+        {
+          "name": "translationX",
+          "optional": false,
+          "type": "number",
+          "description": "How far the touch has moved sideways: negative towards the next page, positive towards the one before.",
+          "deprecated": null
+        },
+        {
+          "name": "startX",
+          "optional": false,
+          "type": "number",
+          "description": "Where on the screen, from its left edge, the touch came down.",
+          "deprecated": null
+        }
+      ]
+    },
     "ContainerProps": {
       "file": "src/types.ts",
       "extends": [],
@@ -291,7 +325,14 @@
           "name": "tabBarHeight",
           "optional": true,
           "type": "number",
-          "description": "Reserved tab bar height in layout units. Defaults to 56.",
+          "description": "Reserved tab bar height in layout units. Defaults to 56. With\n`tabBarPosition=\"bottom\"` it is the room every list leaves below its\ncontent for the bar, on top of the bottom safe-area inset. For a bar\nthat floats, that is its height and how far above the inset it sits.",
+          "deprecated": null
+        },
+        {
+          "name": "tabBarPosition",
+          "optional": true,
+          "type": "TabBarPosition",
+          "description": "Where the tab bar is drawn. `'top'` (default) puts it under the header,\nwhere it rides up as the header collapses. `'bottom'` draws it once over\nthe bottom edge of the container, above the pages, as bottom navigation:\nnothing is reserved for it at the top, it stays put while the header\ncollapses, and every list, including those of a container nested in one\nof the pages, leaves `tabBarHeight` below its content to scroll clear of\nit. A swipe between pages cannot start in the strip kept for the bar:\n`tabBarHeight` and the bottom safe-area inset, up from the bottom edge.\nA container nested in one of the pages draws a bottom bar of its own\nabove this one.",
           "deprecated": null
         },
         {
@@ -326,7 +367,7 @@
           "name": "renderTabBar",
           "optional": true,
           "type": "(props: TabBarRenderProps) => ReactNode",
-          "description": "Custom tab bar; omit for the default pill bar, or return null to hide it. Set tabBarHeight to 0 to remove its reserved space.",
+          "description": "Custom tab bar; omit for the default pill bar, or return null to hide it.\nSet tabBarHeight to 0 to remove its reserved space. With\n`tabBarPosition=\"bottom\"` it is rendered in a slot pinned to the bottom\nedge, where it can fill the width or float: `bottomInset` in its props is\nthe safe-area inset to keep clear of.",
           "deprecated": null
         },
         {
@@ -382,7 +423,7 @@
           "name": "swipeGestureTopInset",
           "optional": true,
           "type": "SwipeGestureTopInset",
-          "description": "Top area where the horizontal pager pan should not activate. `'auto'`\n(default) follows the currently visible pinned header, safe-area inset,\ncollapsible header, and tab bar. A number reserves a fixed area instead.\nPass `0` to allow pager swipes from the full page height.",
+          "description": "Top area where the horizontal pager pan should not activate. `'auto'`\n(default) follows the currently visible pinned header, safe-area inset,\ncollapsible header, and the tab bar when it is at the top. A number\nreserves a fixed area instead. Pass `0` to allow pager swipes from the\ntop of the page down.",
           "deprecated": null
         },
         {
@@ -395,8 +436,8 @@
         {
           "name": "canSwipe",
           "optional": true,
-          "type": "(swipe: { translationX: number; startX: number }) => boolean",
-          "description": "A worklet asked, once a touch is seen to be a sideways swipe, whether this\npager takes it. `translationX` is how far the touch has moved sideways\n(negative towards the next page) and `startX` where on the screen it came\ndown. Return `false` to leave the swipe to another pager, such as the one\nthis container sits in a page of.\n\nOf two containers, one in a page of the other, only one takes any one\ntouch unless the inner one is given `canSwipe`. Given it, the two\nrecognize alongside each other, and it is for `canSwipe` to keep them\napart: give both containers one, written so that exactly one of the two\nsays yes to any swipe. Where both say yes, both pagers can move at once.\n\nIt is called on the UI thread, so it must be a worklet: start it with the\n`'worklet'` directive. A plain function throws when the pager calls it on\niOS and Android. Keep it the same function between renders, defined\noutside the component or wrapped in `useCallback`, because a new one sets\nthe pager's gesture up again. An inner pager also asks it with a\n`translationX` of 1 and -1, to learn whether a swipe either way from\n`startX` would be its own, so it should have no side effects.",
+          "type": "(swipe: SwipeAttempt) => boolean",
+          "description": "A worklet that narrows which sideways swipes this pager takes. It is\nasked once a touch is seen to be a sideways swipe: `translationX` is how\nfar the touch has moved sideways (negative towards the next page) and\n`startX` where on the screen it came down. Return `false` to turn the\nswipe down.\n\nContainers nested in each other's pages share swipes without it. A swipe\nthat starts on the inner pager is the inner pager's while it has a tab\nthat way. From its first tab going back, or its last tab going forward,\nthe swipe goes to the outer pager when that one, or a pager it sits in\nin turn, has a page that way; when none has, the inner pager keeps it and\nstretches past its end as a pager on its own does. A touch that came down\noutside the inner pager, or one made while the outer pager is on its way\nto another page, is the outer pager's. Only one of them moves for any one\ntouch.\n\nSo `canSwipe` is for the swipes the rule would give this pager and it\nshould not have. Whatever an inner pager turns down goes to the outer\none: returning `false` for a swipe back that starts at the left edge of\nthe screen hands just those over. An outer pager is asked only about\nswipes the pagers inside it have left to it.\n\nIt is called on the UI thread, so it must be a worklet: start it with the\n`'worklet'` directive. A plain function throws when the pager calls it on\niOS and Android. Keep it the same function between renders, defined\noutside the component or wrapped in `useCallback`, because a new one sets\nthis pager's gesture up again, and that of every pager it sits in. It can\nbe asked more than once about one touch, and is also asked with a\n`translationX` of 1 and -1, to learn whether a swipe either way from\n`startX` would be this pager's, so it should have no side effects.",
           "deprecated": null
         },
         {
@@ -478,6 +519,26 @@
         }
       ]
     },
+    "PagerPan": {
+      "file": "src/types.ts",
+      "extends": [],
+      "properties": [
+        {
+          "name": "handlerTag",
+          "optional": false,
+          "type": "number",
+          "description": "",
+          "deprecated": null
+        },
+        {
+          "name": "panning",
+          "optional": false,
+          "type": "DerivedValue<boolean>",
+          "description": "",
+          "deprecated": null
+        }
+      ]
+    },
     "TabComponent": {
       "file": "src/types.ts",
       "extends": [],
@@ -527,7 +588,7 @@
           "name": "tabBarHeight",
           "optional": false,
           "type": "number",
-          "description": "Tab bar height.",
+          "description": "Tab bar height kept above the pages: 0 when the bar is drawn at the bottom.",
           "deprecated": null
         },
         {
@@ -548,7 +609,7 @@
           "name": "contentTop",
           "optional": false,
           "type": "number",
-          "description": "Fixed chrome height when the collapsing header is fully collapsed\n(pinned header + top inset + min header + tab bar). Handy for positioning a\ncustom sticky element or a RefreshControl.",
+          "description": "Fixed chrome height when the collapsing header is fully collapsed\n(pinned header + top inset + min header + the tab bar when it is at the\ntop). Handy for positioning a custom sticky element or a RefreshControl.",
           "deprecated": null
         }
       ]
@@ -610,10 +671,134 @@
     },
     "DefaultTabBarProps": {
       "file": "src/components/DefaultTabBar.tsx",
-      "extends": [
-        "TabBarRenderProps"
-      ],
+      "extends": [],
       "properties": [
+        {
+          "name": "tabs",
+          "optional": false,
+          "type": "TabConfig[]",
+          "description": "Tab metadata in page order.",
+          "deprecated": null
+        },
+        {
+          "name": "scrollY",
+          "optional": false,
+          "type": "SharedValue<number>",
+          "description": "Active page's mirrored offset; negative values represent overscroll.",
+          "deprecated": null
+        },
+        {
+          "name": "perPageScrollY",
+          "optional": false,
+          "type": "SharedValue<number>[]",
+          "description": "Tracked offsets for each page. Custom chrome should also account for\n`scrollToTopOffset` during re-taps and negative `scrollY` during a stretched pull.",
+          "deprecated": null
+        },
+        {
+          "name": "scrollToTopIndex",
+          "optional": true,
+          "type": "SharedValue<number>",
+          "description": "Active during same-tab scroll-to-top so header chrome can follow the\nUI-thread driven target instead of waiting on native scroll events.",
+          "deprecated": null
+        },
+        {
+          "name": "scrollToTopOffset",
+          "optional": true,
+          "type": "SharedValue<number>",
+          "description": "Animated offset to read while `scrollToTopIndex` matches the active page.",
+          "deprecated": null
+        },
+        {
+          "name": "tabCount",
+          "optional": false,
+          "type": "number",
+          "description": "Number of pages.",
+          "deprecated": null
+        },
+        {
+          "name": "headerHeight",
+          "optional": false,
+          "type": "SharedValue<number>",
+          "description": "Collapsible header height, initially estimated and then measured.",
+          "deprecated": null
+        },
+        {
+          "name": "activeIndex",
+          "optional": false,
+          "type": "SharedValue<number>",
+          "description": "Selected target index; changes before a paging animation finishes.",
+          "deprecated": null
+        },
+        {
+          "name": "pagerOffset",
+          "optional": false,
+          "type": "DerivedValue<number>",
+          "description": "Fractional visual page position, clamped to the first and last pages.",
+          "deprecated": null
+        },
+        {
+          "name": "pillWidth",
+          "optional": false,
+          "type": "SharedValue<number>",
+          "description": "Width of one equal-width tab slot, measured by the default tab bar.",
+          "deprecated": null
+        },
+        {
+          "name": "pinnedHeaderHeight",
+          "optional": false,
+          "type": "number",
+          "description": "Pinned header height, excluding `topInset`.",
+          "deprecated": null
+        },
+        {
+          "name": "tabBarHeight",
+          "optional": false,
+          "type": "number",
+          "description": "Reserved tab bar height. Custom tab bars should fit this height. At the\nbottom it is the room the lists leave for the bar, above `bottomInset`.",
+          "deprecated": null
+        },
+        {
+          "name": "tabBarPosition",
+          "optional": true,
+          "type": "TabBarPosition",
+          "description": "Where the container draws the bar: above the pages or over their bottom edge.",
+          "deprecated": null
+        },
+        {
+          "name": "topInset",
+          "optional": false,
+          "type": "number",
+          "description": "Reserved top inset.",
+          "deprecated": null
+        },
+        {
+          "name": "bottomInset",
+          "optional": true,
+          "type": "number",
+          "description": "The device's bottom safe-area inset, which the lists also leave room for.\nA bar at the bottom pads itself by it, or floats that far above the edge.",
+          "deprecated": null
+        },
+        {
+          "name": "minHeaderHeight",
+          "optional": false,
+          "type": "number",
+          "description": "Minimum visible height of the collapsible header once chrome collapse finishes.",
+          "deprecated": null
+        },
+        {
+          "name": "pullDownBehavior",
+          "optional": false,
+          "type": "PullDownBehavior",
+          "description": "Chrome behavior while the list is pulled below its start.",
+          "deprecated": null
+        },
+        {
+          "name": "onTabPress",
+          "optional": false,
+          "type": "(index: number) => void",
+          "description": "Select a page, or scroll the selected page to its top when enabled.",
+          "deprecated": null
+        },
         {
           "name": "colors",
           "optional": true,
