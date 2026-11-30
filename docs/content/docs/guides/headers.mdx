@@ -67,37 +67,36 @@ For overlays inside a tab, [useCollapsibleHeader](/docs/api/hooks) exposes `coll
 
 ## Header gestures
 
-`headerScrollEnabled` defaults to `true` and allows vertical dragging on the header and tab bar. `swipeGestureTopInset` controls where a horizontal pager gesture can begin. The automatic inset follows the currently visible chrome; `0` allows paging from the full page height.
+`swipeGestureTopInset` controls where a sideways pager swipe can begin. The automatic inset follows the chrome that is showing, so a swipe starts below the header and tab bar. `0` lets a swipe start anywhere on the page, the header included.
 
-Header dragging drives the active list programmatically and respects its `scrollEnabled` setting. These movements stop at the list's top and bottom; they do not produce the native iOS rubber-band bounce or native pull-to-refresh. Android's custom stretch pull can still start from the header or tab bar.
+A vertical drag that starts on the header or the tab bar scrolls the active list. How it does so depends on the platform:
 
-The pinned header remains fixed and is excluded from the programmatic header drag. With reduced motion enabled, releasing a header drag does not start a momentum glide.
+- **iOS.** The header and tab bar are drawn inside each list's own scroll view, so a drag on them is a native scroll. It flings, bounces, and pulls to refresh as a drag on the list does. `headerScrollEnabled` has no effect there.
+- **Android and web.** The container moves the list itself, and respects the list's `scrollEnabled` setting. These movements stop at the list's top and bottom. Android's stretch pull can still start from the header or tab bar. The pinned header stays out of it. Set `headerScrollEnabled={false}` to turn this off. With reduced motion enabled, releasing a header drag does not start a momentum glide.
 
-## Native scrolling through the header
+See [pull to refresh](/docs/guides/pull-to-refresh#pulling-from-the-header) for pulls that start on the header.
 
-On iOS, let touches on decorative header areas reach the list underneath when you want its native scrolling, bounce, and configured refresh control. Use this setup together:
+## Buttons under a swipe
 
-- Set `headerScrollEnabled={false}` so the programmatic header gesture does not claim those touches.
-- Set `pointerEvents="box-none"` on header layout wrappers.
-- Set `pointerEvents="none"` on decorative content, while leaving buttons touchable.
+A button in the header, in the tab bar, or in a list stays tappable, and a swipe or a scroll can still start on it. Nothing needs setting up for that. The pager watches every touch and takes it only once it has clearly moved sideways. The list takes it once it has moved up or down. Either one cancels the press, and a touch that lifts without moving is a tap.
+
+Use a button from Gesture Handler, its `Touchable` or its `Pressable`, so that the press and the swipes go through one system:
 
 ```tsx
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Touchable } from 'react-native-gesture-handler';
 import { Tabs } from 'react-native-collapsible-fluid-tabs/core';
 
-export function PassThroughProfile({ onEdit }: { onEdit: () => void }) {
+export function ProfileWithButton({ onEdit }: { onEdit: () => void }) {
   return (
     <Tabs.Container
-      headerScrollEnabled={false}
+      swipeGestureTopInset={0}
       renderHeader={() => (
-        <View pointerEvents="box-none" style={{ padding: 24 }}>
-          <View pointerEvents="none">
-            <Text>Rowan Miles</Text>
-            <Text>Photos and notes</Text>
-          </View>
-          <Pressable accessibilityRole="button" onPress={onEdit}>
+        <View style={{ padding: 24 }}>
+          <Text>Rowan Miles</Text>
+          <Touchable accessibilityRole="button" onPress={onEdit}>
             <Text>Edit profile</Text>
-          </Pressable>
+          </Touchable>
         </View>
       )}
     >
@@ -111,10 +110,6 @@ export function PassThroughProfile({ onEdit }: { onEdit: () => void }) {
 }
 ```
 
-`box-none` keeps the wrapper out of touch targeting, but its children can still receive touches. Decorative children need `none` too if they would otherwise cover the list. Do not put `none` on a button or a parent containing buttons: that disables their taps.
-
-In this setup, buttons and tabs remain tappable, but a drag starting on one of those controls does not pass through to the sibling list. Turning off header dragging also removes its programmatic scrolling from those areas. The pass-through setup needs nothing native beyond the library's normal dependencies.
-
-The list still needs bouncing enabled for iOS overscroll and a configured refresh control to refresh. See [pull to refresh](/docs/guides/pull-to-refresh#pulling-from-the-header) and the [React Native pointer-events reference](https://reactnative.dev/docs/view#pointerevents).
+With the automatic `swipeGestureTopInset`, a sideways swipe does not start on the header at all. Pass `0`, as here, to let one start on a header button too.
 
 See [Tabs.Container](/docs/api/container) for the current prop definitions.

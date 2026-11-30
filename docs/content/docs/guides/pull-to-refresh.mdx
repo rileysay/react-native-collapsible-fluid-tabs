@@ -49,11 +49,7 @@ iOS uses a native refresh control in both modes. Android stretch mode uses a bui
 
 ## Pulling from the header
 
-With the default `headerScrollEnabled={true}`, header and tab-bar drags move the active list programmatically. On iOS they stop at the list's boundaries, so they do not produce native bounce or native pull-to-refresh. A gesture that starts on the list uses its native scrolling and refresh behavior.
-
-To start a native iOS pull from decorative header areas, use `headerScrollEnabled={false}`, `pointerEvents="box-none"` on layout wrappers, and `pointerEvents="none"` on decorative children. Follow the [header pass-through example](/docs/guides/headers#native-scrolling-through-the-header). Keep the refresh control configured on the list and leave its bouncing enabled.
-
-Buttons stay tappable, but drags starting on header buttons or the tab bar do not pass through to the list. Putting `none` on a button would disable its taps too. This setup does not require the experimental native-scroll beta or a Gesture Handler patch.
+On iOS the header and tab bar are part of each list's own scroll view. A pull that starts on them, a button included, is the same native pull as one that starts on the list, with the list's bounce and its refresh control. Keep the refresh control configured on the list and leave its bouncing enabled.
 
 Android stretch mode uses the library's custom pull, which can start on the header or tab bar. For Android static mode, start native refresh on the list.
 
