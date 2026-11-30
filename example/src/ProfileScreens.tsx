@@ -38,6 +38,7 @@ import {
   ProfileTabBar,
   colors,
 } from './components';
+import { DemoTabsContainer } from './DemoTabsContainer';
 import {
   GALLERY,
   LIKED_POSTS,
@@ -552,6 +553,8 @@ export function ProfileScreen({
   const refresh1 = useDemoRefresh();
   const refresh2 = useDemoRefresh();
   const refresh3 = useDemoRefresh();
+  const activeRefresh =
+    [refresh0, refresh1, refresh2, refresh3][index] ?? refresh0;
   const isX = variant === 'x';
   const insets = useSafeAreaInsets();
   // On X the container starts at the very top of the screen, and the bar
@@ -607,7 +610,8 @@ export function ProfileScreen({
     <View style={s.screen}>
       {/* White over the banner, and over the strip of it that stays. */}
       {isX ? <StatusBar barStyle="light-content" /> : null}
-      <Tabs.Container
+      <DemoTabsContainer
+        demoRefresh={activeRefresh}
         index={index}
         onIndexChange={setIndex}
         renderHeader={renderHeader}
@@ -701,7 +705,7 @@ export function ProfileScreen({
             </Tabs.Tab>
           </>
         )}
-      </Tabs.Container>
+      </DemoTabsContainer>
       <PhotoViewer photo={photo} onClose={() => setPhoto(null)} />
     </View>
   );
