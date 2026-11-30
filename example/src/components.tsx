@@ -15,7 +15,11 @@ import {
   VirtualGestureDetector,
   useTapGesture,
 } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  type DerivedValue,
+} from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import {
   useCollapsibleHeader,
@@ -176,23 +180,6 @@ export function TaggedIcon({ active = true }: { active?: boolean }) {
   );
 }
 
-// The X profile's tabs, in page order: posts, replies, media, likes. Only
-// the selected one spells its name out beside its icon.
-const X_TAB_ICONS = [DocumentText, MessageCircle, ClapperboardPlay, Heart];
-
-function XTabIcon({ index, active }: { index: number; active: boolean }) {
-  const Icon = X_TAB_ICONS[index];
-  if (!Icon) return null;
-  return (
-    <Icon
-      accessible={false}
-      aria-hidden
-      size={22}
-      color={active ? colors.ink : '#6c767c'}
-    />
-  );
-}
-
 const TapDetector =
   Platform.OS === 'web' ? GestureDetector : VirtualGestureDetector;
 
@@ -200,16 +187,16 @@ function ProfileTab({
   index,
   selected,
   label,
-  icon,
-  showLabel = false,
+  style,
+  children,
   onTabPress,
 }: {
   index: number;
   selected: boolean;
   label: string;
-  icon?: ReactNode;
-  /** Write the label beside the icon. Without an icon the label always shows. */
-  showLabel?: boolean;
+  style?: StyleProp<ViewStyle>;
+  /** What the tab shows. Without any, it writes its label. */
+  children?: ReactNode;
   onTabPress: (index: number) => void;
 }) {
   const { pullPanGesture } = useTabsContext();
@@ -250,37 +237,28 @@ function ProfileTab({
               }) satisfies NonNullable<ViewProps['onKeyDown']>,
             }
           : {})}
-        style={s.profileTab}
+        style={[s.profileTab, style]}
       >
-        {icon}
-        {!icon || showLabel ? (
+        {children ?? (
           <Text style={[s.tabText, selected && s.tabTextSelected]}>
             {label}
           </Text>
-        ) : null}
+        )}
       </View>
     </TapDetector>
   );
 }
 
-export function ProfileTabBar({
-  selectedIndex,
-  variant,
-  ...props
-}: TabBarRenderProps & { selectedIndex: number; variant: 'x' | 'instagram' }) {
+type ProfileTabBarProps = TabBarRenderProps & {
+  selectedIndex: number;
+  variant: 'x' | 'instagram';
+};
+
+/** Where the bar sits as the header above it collapses or is pulled down. */
+function useTabBarPosition({ pullDownBehavior }: TabBarRenderProps) {
   const { headerHeight, collapseProgress, scrollY, minHeaderHeight } =
     useCollapsibleHeader();
-  const {
-    pinnedHeaderHeight,
-    topInset,
-    tabBarHeight,
-    pagerOffset,
-    tabs,
-    onTabPress,
-    pullDownBehavior,
-  } = props;
-  const [width, setWidth] = useState(0);
-  const wrap = useAnimatedStyle(() => ({
+  return useAnimatedStyle(() => ({
     transform: [
       {
         translateY:
@@ -291,6 +269,28 @@ export function ProfileTabBar({
       },
     ],
   }));
+}
+
+export function ProfileTabBar(props: ProfileTabBarProps) {
+  return props.variant === 'x' ? (
+    <XTabBar {...props} />
+  ) : (
+    <SlotTabBar {...props} />
+  );
+}
+
+/** Equal slots, with a marker that slides from one to the next. */
+function SlotTabBar({ selectedIndex, variant, ...props }: ProfileTabBarProps) {
+  const {
+    pinnedHeaderHeight,
+    topInset,
+    tabBarHeight,
+    pagerOffset,
+    tabs,
+    onTabPress,
+  } = props;
+  const [width, setWidth] = useState(0);
+  const wrap = useTabBarPosition(props);
   const marker = useAnimatedStyle(() => ({
     transform: [
       {
@@ -322,16 +322,10 @@ export function ProfileTabBar({
             index={i}
             label={tab.label ?? tab.name}
             selected={selected}
-            icon={
-              Icon ? (
-                <Icon active={selected} />
-              ) : variant === 'x' ? (
-                <XTabIcon index={i} active={selected} />
-              ) : undefined
-            }
-            showLabel={variant === 'x' && selected}
             onTabPress={onTabPress}
-          />
+          >
+            {Icon ? <Icon active={selected} /> : undefined}
+          </ProfileTab>
         );
       })}
       <Animated.View
@@ -342,6 +336,186 @@ export function ProfileTabBar({
           style={[s.marker, variant === 'instagram' && s.instagramMarker]}
         />
       </Animated.View>
+    </Animated.View>
+  );
+}
+
+// The X profile's tabs, in page order: posts, replies, media, likes. Each is
+// an icon, and only the selected one spells its name out beside it.
+const X_TAB_ICONS = [DocumentText, MessageCircle, ClapperboardPlay, Heart];
+const X_ICON = 22;
+/** Between an icon and its name. */
+const X_GAP = 6;
+/** At each end of the row. */
+const X_EDGE = 22;
+/** How far the underline reaches past each side of the selected tab. */
+const X_MARKER_REACH = 6;
+
+/** Where every tab and the underline are, for wherever the pager is. */
+interface XTabLayout {
+  /** How much of its name each tab shows: 0 for none of it, 1 for all. */
+  shown: number[];
+  /** Each tab's left edge. */
+  left: number[];
+  markerLeft: number;
+  markerWidth: number;
+}
+
+/**
+ * The X tab bar. As a page comes in, its tab's name slides out from behind
+ * the icon while the name of the one going slides away, the tabs between
+ * shift along to keep their gaps even, and the underline stretches across.
+ * All of it follows the pager, so it tracks a swipe under the finger.
+ *
+ * Nothing is resized to do it. The tabs and the underline are moved and
+ * scaled, and a name is slid behind the edge that clips it, so a swipe costs
+ * no layout pass.
+ */
+function XTabBar({ selectedIndex, ...props }: ProfileTabBarProps) {
+  const {
+    pinnedHeaderHeight,
+    topInset,
+    tabBarHeight,
+    pagerOffset,
+    tabs,
+    onTabPress,
+  } = props;
+  const count = tabs.length;
+  const [width, setWidth] = useState(0);
+  // How wide each tab's name is when all of it shows.
+  const [names, setNames] = useState<number[]>([]);
+  const wrap = useTabBarPosition(props);
+  const layout = useDerivedValue<XTabLayout>(() => {
+    const offset = Math.max(0, Math.min(count - 1, pagerOffset.value));
+    const shown: number[] = [];
+    let taken = 0;
+    for (let i = 0; i < count; i++) {
+      const part = Math.max(0, 1 - Math.abs(offset - i));
+      shown.push(part);
+      taken += X_ICON + part * (X_GAP + (names[i] ?? 0));
+    }
+    // What is left over is shared out between the tabs, so the last one
+    // always ends at the same place.
+    const gap =
+      count > 1 ? Math.max(0, (width - 2 * X_EDGE - taken) / (count - 1)) : 0;
+    const left: number[] = [];
+    let markerLeft = 0;
+    let markerWidth = 0;
+    let x = X_EDGE;
+    for (let i = 0; i < count; i++) {
+      const part = shown[i] ?? 0;
+      const name = X_GAP + (names[i] ?? 0);
+      left.push(x);
+      markerLeft += part * (x - X_MARKER_REACH);
+      markerWidth += part * (X_ICON + name + 2 * X_MARKER_REACH);
+      x += X_ICON + part * name + gap;
+    }
+    return { shown, left, markerLeft, markerWidth };
+  });
+  const marker = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: layout.value.markerLeft },
+      { scaleX: layout.value.markerWidth },
+    ],
+  }));
+  return (
+    <Animated.View
+      testID="profile-tab-bar"
+      accessibilityRole="tablist"
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      style={[
+        s.tabBar,
+        { top: pinnedHeaderHeight + topInset, height: tabBarHeight },
+        wrap,
+      ]}
+    >
+      {tabs.map((tab, i) => (
+        <XTab
+          key={tab.name}
+          index={i}
+          label={tab.label ?? tab.name}
+          selected={selectedIndex === i}
+          layout={layout}
+          onNameWidth={(nameWidth) =>
+            setNames((current) => {
+              if (current[i] === nameWidth) return current;
+              const next = [...current];
+              next[i] = nameWidth;
+              return next;
+            })
+          }
+          onTabPress={onTabPress}
+        />
+      ))}
+      <Animated.View pointerEvents="none" style={[s.xMarker, marker]} />
+    </Animated.View>
+  );
+}
+
+function XTab({
+  index,
+  label,
+  selected,
+  layout,
+  onNameWidth,
+  onTabPress,
+}: {
+  index: number;
+  label: string;
+  selected: boolean;
+  layout: DerivedValue<XTabLayout>;
+  onNameWidth: (width: number) => void;
+  onTabPress: (index: number) => void;
+}) {
+  const Icon = X_TAB_ICONS[index];
+  const [nameWidth, setNameWidth] = useState(0);
+  const place = useAnimatedStyle(() => ({
+    transform: [{ translateX: layout.value.left[index] ?? 0 }],
+  }));
+  const icon = useAnimatedStyle(() => ({
+    opacity: 0.45 + 0.55 * (layout.value.shown[index] ?? 0),
+  }));
+  // The name is slid to the left, behind the edge that clips it, by as much
+  // of it as is not showing. Its first letters go last and come back last.
+  const name = useAnimatedStyle(() => {
+    const shown = layout.value.shown[index] ?? 0;
+    return {
+      opacity: shown,
+      transform: [{ translateX: -(1 - shown) * nameWidth }],
+    };
+  });
+  return (
+    <Animated.View style={[s.xTab, place]}>
+      <ProfileTab
+        index={index}
+        label={label}
+        selected={selected}
+        style={s.xTabRow}
+        onTabPress={onTabPress}
+      >
+        <Animated.View style={icon}>
+          {Icon ? (
+            <Icon
+              accessible={false}
+              aria-hidden
+              size={X_ICON}
+              color={colors.ink}
+            />
+          ) : null}
+        </Animated.View>
+        <View
+          style={s.xNameClip}
+          onLayout={(event) => {
+            const measured = event.nativeEvent.layout.width;
+            setNameWidth(measured);
+            onNameWidth(measured);
+          }}
+        >
+          <Animated.Text style={[s.xName, name]} numberOfLines={1}>
+            {label}
+          </Animated.Text>
+        </View>
+      </ProfileTab>
     </Animated.View>
   );
 }
@@ -395,11 +569,22 @@ const s = StyleSheet.create({
     height: 4,
     alignItems: 'center',
   },
-  marker: {
-    width: 72,
+  marker: { width: 38, height: 4, borderRadius: 2, backgroundColor: '#1d9bf0' },
+  // Laid out at the left edge at its full size, name and all, and moved from
+  // there. So its whole width takes a tap, and nothing is laid out again.
+  xTab: { position: 'absolute', left: 0, top: 0, bottom: 0 },
+  xTabRow: { flex: 0, height: '100%', gap: 0, justifyContent: 'flex-start' },
+  xNameClip: { marginLeft: X_GAP, overflow: 'hidden' },
+  xName: { color: colors.ink, fontSize: 15, fontWeight: '800' },
+  // One point wide, and scaled to the width it should have.
+  xMarker: {
+    position: 'absolute',
+    left: 0,
+    bottom: 0,
+    width: 1,
     height: 3,
-    borderRadius: 2,
     backgroundColor: colors.ink,
+    transformOrigin: 'left center',
   },
   instagramMarker: {
     backgroundColor: colors.ink,
