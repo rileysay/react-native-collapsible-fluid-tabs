@@ -798,7 +798,10 @@ const s = StyleSheet.create({
   },
   // The banner's own size, from the top of the screen, which is where the
   // banner itself lies when this strip takes over from it.
-  xStripCover: { position: 'absolute', left: 0, right: 0, top: 0 },
+  // Its width is spelt out: a bundled picture pinned by its left and right
+  // edges alone takes the picture's own width, and then shows a different
+  // part of it than the banner does.
+  xStripCover: { position: 'absolute', top: 0, left: 0, width: '100%' },
   xBlurred: {
     position: 'absolute',
     top: 0,
