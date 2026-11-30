@@ -230,9 +230,10 @@ export function useCustomPullGesture({
               headerScroll.maxOffset(),
               headerRawOffset.value - delta
             );
-            headerRawOffset.value = usesCustomPullSV.value || nativeHeaderPull
-              ? raw
-              : Math.max(0, raw);
+            headerRawOffset.value =
+              usesCustomPullSV.value || nativeHeaderPull
+                ? raw
+                : Math.max(0, raw);
             if (nativeHeaderPull) {
               // iOS already moves the content for a native negative offset.
               // Keep pager translation and Android's synthetic pull disabled.
@@ -308,20 +309,23 @@ export function useCustomPullGesture({
               // its valueChanged event. Trigger once, after releasing the offset.
               headerScroll.finish(
                 0,
-                release === 'refresh' ? () => {
-                  'worklet';
-                  const state = refreshStates.value[index];
-                  if (
-                    activeIndex.value !== index ||
-                    !state?.canRefresh ||
-                    state.refreshing ||
-                    state.pending
-                  ) return;
-                  const next = [...refreshStates.value];
-                  next[index] = { ...state, pending: true };
-                  refreshStates.value = next;
-                  scheduleOnRN(triggerActiveRefresh, index);
-                } : undefined
+                release === 'refresh'
+                  ? () => {
+                      'worklet';
+                      const state = refreshStates.value[index];
+                      if (
+                        activeIndex.value !== index ||
+                        !state?.canRefresh ||
+                        state.refreshing ||
+                        state.pending
+                      )
+                        return;
+                      const next = [...refreshStates.value];
+                      next[index] = { ...state, pending: true };
+                      refreshStates.value = next;
+                      scheduleOnRN(triggerActiveRefresh, index);
+                    }
+                  : undefined
               );
               return;
             }

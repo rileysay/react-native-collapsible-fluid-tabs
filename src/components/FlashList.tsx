@@ -180,12 +180,16 @@ function TabsFlashListInner<T>(
           },
           [flashScrollRef]
         );
-        const scrollView = <NativeChromeScrollView {...scrollProps} ref={setRef} />;
+        const scrollView = (
+          <NativeChromeScrollView {...scrollProps} ref={setRef} />
+        );
 
         if (USE_DIRECT_WEB_SCROLL) return scrollView;
 
         return (
-          <SingleHeaderPage><ListDetector gesture={nativeGesture}>{scrollView}</ListDetector></SingleHeaderPage>
+          <SingleHeaderPage>
+            <ListDetector gesture={nativeGesture}>{scrollView}</ListDetector>
+          </SingleHeaderPage>
         );
       },
     [nativeGesture, listRef]
@@ -204,7 +208,10 @@ function TabsFlashListInner<T>(
       {...(onMomentumScrollEnd ? { onMomentumScrollEnd } : {})}
       scrollEventThrottle={1}
       {...scrollMetrics}
-      scrollToOverflowEnabled={props.scrollToOverflowEnabled ?? (Platform.OS === 'ios' && ctx.pullDownBehavior === 'stretch')}
+      scrollToOverflowEnabled={
+        props.scrollToOverflowEnabled ??
+        (Platform.OS === 'ios' && ctx.pullDownBehavior === 'stretch')
+      }
       overScrollMode={props.overScrollMode ?? 'never'}
       directionalLockEnabled={props.directionalLockEnabled ?? true}
       nestedScrollEnabled={props.nestedScrollEnabled ?? true}

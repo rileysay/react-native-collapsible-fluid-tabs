@@ -63,9 +63,10 @@ export function useHeaderScroll({
     (i: number, value: number) => {
       'worklet';
       // Negative values are supplied only by iOS stretch-mode header drags.
-      const y = Platform.OS === 'ios'
-        ? Math.min(maxOffset(), value)
-        : Math.max(0, Math.min(maxOffset(), value));
+      const y =
+        Platform.OS === 'ios'
+          ? Math.min(maxOffset(), value)
+          : Math.max(0, Math.min(maxOffset(), value));
       if (scrollToMountedRef(listRefs[i], listMounted[i], 0, y, false)) {
         perPageScrollY[i]!.value = y;
         if (!(usesCustomPullSV.value && y === 0 && scrollY.value < 0)) {
@@ -94,7 +95,8 @@ export function useHeaderScroll({
         index.value >= 0 &&
         offset.value < 0 &&
         !dragging.value
-      ) return;
+      )
+        return;
       generation.value += 1;
       cancelAnimation(offset);
       if (commit && index.value === activeIndex.value)
@@ -161,7 +163,8 @@ export function useHeaderScroll({
             index.value !== owner ||
             activeIndex.value !== owner ||
             !canScroll()
-          ) return;
+          )
+            return;
           drive(owner, 0);
           index.value = -1;
           // Native RefreshControl may now take ownership of the content offset.

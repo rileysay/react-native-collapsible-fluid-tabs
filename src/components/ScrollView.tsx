@@ -107,7 +107,9 @@ export const ScrollView: React.ForwardRefExoticComponent<
     const scrollView = (
       <AnimatedScrollView
         {...scrollProps}
-        removeClippedSubviews={Platform.OS === 'ios' ? false : scrollProps.removeClippedSubviews}
+        removeClippedSubviews={
+          Platform.OS === 'ios' ? false : scrollProps.removeClippedSubviews
+        }
         ref={trackedRef}
         refreshControl={refreshControl}
         onScroll={scrollHandler}
@@ -116,8 +118,11 @@ export const ScrollView: React.ForwardRefExoticComponent<
         {...(onMomentumScrollEnd ? { onMomentumScrollEnd } : {})}
         scrollEventThrottle={1}
         {...scrollMetrics}
-        scrollToOverflowEnabled={props.scrollToOverflowEnabled ?? (Platform.OS === 'ios' && ctx.pullDownBehavior === 'stretch')}
-      overScrollMode={props.overScrollMode ?? 'never'}
+        scrollToOverflowEnabled={
+          props.scrollToOverflowEnabled ??
+          (Platform.OS === 'ios' && ctx.pullDownBehavior === 'stretch')
+        }
+        overScrollMode={props.overScrollMode ?? 'never'}
         directionalLockEnabled={props.directionalLockEnabled ?? true}
         nestedScrollEnabled={props.nestedScrollEnabled ?? true}
         showsVerticalScrollIndicator={
@@ -137,6 +142,10 @@ export const ScrollView: React.ForwardRefExoticComponent<
 
     if (USE_DIRECT_WEB_SCROLL) return scrollView;
 
-    return <SingleHeaderPage><ListDetector gesture={nativeGesture}>{scrollView}</ListDetector></SingleHeaderPage>;
+    return (
+      <SingleHeaderPage>
+        <ListDetector gesture={nativeGesture}>{scrollView}</ListDetector>
+      </SingleHeaderPage>
+    );
   }
 );
