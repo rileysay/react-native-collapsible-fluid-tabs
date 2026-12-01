@@ -1,0 +1,21 @@
+# Sections for GitHub's "Generate release notes". Each merged pull request goes
+# under the first section whose label it has; unlabelled ones go last.
+changelog:
+  exclude:
+    labels:
+      - skip-release-notes
+  categories:
+    - title: ❗ Important changes
+      labels: [breaking]
+    - title: ✨ Features
+      labels: [enhancement]
+    - title: 🐛 Bug fixes
+      labels: [bug]
+    - title: 📱 Example app
+      labels: [example]
+    - title: 📖 Docs
+      labels: [documentation]
+    - title: 🤖 Dependabot
+      labels: [dependencies]
+    - title: 🔢 Miscellaneous
+      labels: ["*"]
