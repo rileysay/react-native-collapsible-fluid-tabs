@@ -17,7 +17,11 @@ These are the library's declared peer requirements. A minimum version does not m
 
 <CompatibilityTable />
 
+The minimums are the versions Expo SDK 58 installs, and the library's tests and example app run on that set. It is also tested on a device with Reanimated 4.8, Worklets 0.14, and Gesture Handler 3.5.
+
 Check the [Reanimated compatibility table](https://docs.swmansion.com/react-native-reanimated/docs/guides/compatibility/) and [Gesture Handler requirements](https://docs.swmansion.com/react-native-gesture-handler/docs/fundamentals/getting-started/) when choosing React Native, Reanimated, and Worklets versions. This library targets the New Architecture.
+
+Reanimated has build flags that keep paging and scrolling smooth under a finger, and on 120 Hz iPhones Worklets 0.14 makes a list stutter as it slows down unless it is patched. See [performance](/docs/guides/performance) before you ship.
 
 ## Add the providers
 
@@ -59,6 +63,15 @@ npx pod-install
 ```
 
 Use an Expo development build when your Expo Go client does not include the required native versions.
+
+## Rebuild the iOS app
+
+From version 2.0.0 the package includes iOS native code: a pod, which autolinking adds when you install pods. It holds the native views that let the container draw the header [once, above the pages](/docs/guides/headers#one-header-on-ios). So after you install or upgrade the library, make a new iOS build:
+
+- In a bare React Native app, run `npx pod-install` and build the app again.
+- With Expo, run `npx expo run:ios`, or make a new development build with EAS.
+
+Reloading the JavaScript bundle is not enough. Until the app is rebuilt, and always in Expo Go, iOS falls back to drawing a copy of the header inside each tab's list. Everything else in the library works the same either way. Android and web need nothing new.
 
 ## Optional list adapters
 

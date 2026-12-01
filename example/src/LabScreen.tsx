@@ -18,6 +18,8 @@ import {
 } from 'react-native-collapsible-fluid-tabs';
 import { BackButton, Button, colors } from './components';
 import { ControlsSheet } from './ControlsSheet';
+import { DemoTabsContainer } from './DemoTabsContainer';
+import { NATIVE_HEADER_SCROLL } from './nativeHeaderScroll';
 import {
   GALLERY,
   keyById,
@@ -44,7 +46,7 @@ const renderLabTabBar = (props: TabBarRenderProps) => (
   />
 );
 
-const LabRow = memo(function LabRow({ item }: { item: Photo }) {
+const LabRow = memo(function LabRowInner({ item }: { item: Photo }) {
   return (
     <View style={s.photoRow}>
       <View style={[s.rowPhoto, { backgroundColor: item.color }]}>
@@ -197,7 +199,7 @@ export function LabScreen({ onBack }: { onBack: () => void }) {
             {pinned ? 'Pinned header on' : 'No pinned header'} ·{' '}
             {behindNotch ? 'Behind the notch' : 'Safe-area inset'}
           </Text>
-          <ArrowUp size={24} color="#d4d4d4" accessible={false} aria-hidden />
+          <ArrowUp size={24} color="#9aa59f" accessible={false} aria-hidden />
         </View>
       </View>
     ),
@@ -215,6 +217,13 @@ export function LabScreen({ onBack }: { onBack: () => void }) {
     ),
     [onBack]
   );
+  // With the top inset kept and nothing pinned in it, a strip of the header's
+  // colour is pinned there instead. It is a pinned header with no height of
+  // its own, so it is exactly as tall as the inset. The header folds away
+  // behind it, the tabs stop just under it, and it stays put when the page is
+  // pulled down.
+  const renderInsetStrip = useCallback(() => <View style={s.insetStrip} />, []);
+  const insetStrip = !pinned && !behindNotch;
 
   const reset = () => {
     setPinned(DEFAULT_PINNED_HEADER);
@@ -229,10 +238,18 @@ export function LabScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <View style={s.screen}>
-      <Tabs.Container
+      <DemoTabsContainer
+        nativeHeaderScroll={NATIVE_HEADER_SCROLL}
+        demoRefresh={activeRefresh}
         renderHeader={header ? renderHeader : undefined}
-        renderPinnedHeader={pinned ? renderPinnedHeader : undefined}
-        pinnedHeaderHeight={pinned ? 56 : undefined}
+        renderPinnedHeader={
+          pinned
+            ? renderPinnedHeader
+            : insetStrip
+              ? renderInsetStrip
+              : undefined
+        }
+        pinnedHeaderHeight={pinned ? 56 : insetStrip ? 0 : undefined}
         topInset={
           behindNotch && !(Platform.OS === 'web' && pinned) ? 0 : undefined
         }
@@ -281,7 +298,7 @@ export function LabScreen({ onBack }: { onBack: () => void }) {
             refreshControl={<RefreshControl {...flashRefresh} />}
           />
         </Tabs.Tab>
-      </Tabs.Container>
+      </DemoTabsContainer>
       <View style={[s.toolbar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         <Button label="Back to examples" onPress={onBack} style={s.homeButton}>
           <View style={s.homeContent}>
@@ -350,8 +367,8 @@ export function LabScreen({ onBack }: { onBack: () => void }) {
               Platform.OS === 'web'
                 ? pinned
                   ? 'Pinned controls stay below the status bar.'
-                  : 'Let scrolling content move behind the status bar and notch.'
-                : 'Remove the reserved top inset, including under the tabs.'
+                  : 'Let scrolling content move behind the status bar and notch. Off, a white strip stays there.'
+                : 'Remove the reserved top inset, including under the tabs. Off, a white strip stays there.'
             }
             value={behindNotch}
             onChange={setBehindNotch}
@@ -401,6 +418,9 @@ export function LabScreen({ onBack }: { onBack: () => void }) {
           <Text style={s.settingDescription}>
             Static keeps the header in place. Stretch lets it move with the
             pull. Refresh takes 1.5 seconds.
+            {Platform.OS === 'web'
+              ? ' Pull down from the top of the list, or from the header. This is a browser preview of native refresh.'
+              : ''}
           </Text>
           <View style={s.refreshRow}>
             <Text style={s.activeList}>
@@ -451,13 +471,21 @@ const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#f8faf7' },
   container: { backgroundColor: '#f8faf7' },
   labHeader: {
-    backgroundColor: '#171717',
+    backgroundColor: '#fff',
     paddingHorizontal: 24,
     paddingBottom: 20,
   },
+  insetStrip: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#fff',
+  },
   headerLabel: {
     fontSize: 10,
-    color: '#a3a3a3',
+    color: colors.muted,
     fontWeight: '800',
     letterSpacing: 1.2,
   },
@@ -466,11 +494,11 @@ const s = StyleSheet.create({
     lineHeight: 49,
     fontWeight: '700',
     letterSpacing: -2.3,
-    color: '#fafafa',
+    color: colors.ink,
     marginTop: 25,
   },
   headerSubtitle: {
-    color: '#b0b0b0',
+    color: colors.muted,
     fontSize: 14,
     lineHeight: 21,
     marginTop: 12,
@@ -481,10 +509,10 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 21,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#404040',
+    borderTopColor: colors.line,
     paddingTop: 12,
   },
-  headerFootnote: { fontSize: 10, color: '#a3a3a3' },
+  headerFootnote: { fontSize: 10, color: colors.muted },
   pinned: { backgroundColor: '#f8faf7' },
   pinnedRow: {
     height: 56,

@@ -125,7 +125,22 @@ Required
 number
 ```
 
-Reserved tab bar height. Custom tab bars should fit this height.
+Reserved tab bar height. Custom tab bars should fit this height. At the
+bottom it is the room the lists leave for the bar, above `bottomInset`.
+
+## tabBarPosition
+
+Required
+
+```ts
+TabBarPosition
+```
+
+`TabBarPosition` is `'top' | 'bottom'`.
+
+Where the container draws the bar: above the pages or over their bottom edge.
+
+See [bottom navigation](/docs/guides/bottom-navigation) for a complete screen.
 
 ## topInset
 
@@ -137,6 +152,19 @@ number
 
 Reserved top inset.
 
+## bottomInset
+
+Required
+
+```ts
+number
+```
+
+The device's bottom safe-area inset, which the lists also leave room for.
+A bar at the bottom pads itself by it, or floats that far above the edge.
+
+See [bottom navigation](/docs/guides/bottom-navigation#what-the-bar-is-given) for a bar that uses it.
+
 ## minHeaderHeight
 
 Required
@@ -146,8 +174,6 @@ number
 ```
 
 Minimum visible height of the collapsible header once chrome collapse finishes.
-
-> **Unreleased:** this value is merged into `main` and is not included in npm `1.5.1`.
 
 See [retaining part of the header](/docs/guides/headers#keep-part-of-the-header-visible) for the layout and custom tab-bar behavior.
 
@@ -159,6 +185,8 @@ Required
 PullDownBehavior
 ```
 
+`PullDownBehavior` is `'stretch' | 'static'`.
+
 Chrome behavior while the list is pulled below its start.
 
 ## onTabPress
@@ -169,4 +197,5 @@ Required
 (index: number) => void
 ```
 
-Select a page, or scroll the selected page to its top when enabled.
+Select a page, sliding to it or, with `animateTabPress={false}`, jumping
+to it. Pressing the selected page scrolls it to its top when enabled.

@@ -1,0 +1,277 @@
+---
+title: Performance
+description: Build settings that keep paging and scrolling smooth, especially on 120 Hz iPhones.
+---
+
+Fluid Tabs runs its gestures and header motion in worklets on the UI thread. How soon each frame of that reaches the screen depends on three settings outside the library: Reanimated's static feature flags, one React Native feature flag, and the way Worklets drives its display link on iOS.
+
+If something stutters, start from what you see:
+
+| What you see | Where to look |
+| --- | --- |
+| On a 120 Hz iPhone, a list moves in small jerks as it slows to a stop after a flick | [The Worklets display link](#the-worklets-display-link-on-promotion-iphones) |
+| The header, the tab pill or the row of pages runs a frame behind your finger or the list | [Synchronous prop updates](#synchronous-prop-updates) |
+| An animated size, such as the tab pill's width or a height in your header, jitters while a list scrolls | [Commit pausing](#commit-pausing), with [React Native's commit exhaustion flag](#react-natives-commit-exhaustion-flag) |
+| On iOS, a copy of your header is built inside every tab | [The header on iOS](#the-header-on-ios) |
+
+None of these settings is a prop. All three are compiled into the native app, so each needs a new native build, and none can be changed in Expo Go.
+
+| Setting | Where it lives | Platforms |
+| --- | --- | --- |
+| Synchronous prop updates | Reanimated static flags | iOS and Android |
+| No commit pausing | A Reanimated static flag, paired with a React Native flag | iOS and Android |
+| Display link kept running while a list scrolls | A change to Worklets 0.14 | iPhones with a 120 Hz display |
+
+The last section, [the header on iOS](#the-header-on-ios), is about the library itself: how many copies of your header iOS draws.
+
+## Reanimated static feature flags
+
+Reanimated reads `reanimated.staticFeatureFlags` from your app's `package.json` while the native project is built: during `pod install` on iOS, and when Gradle configures the project on Android. The values are compiled into Reanimated's native code. A flag you leave out keeps its default.
+
+```json title="package.json"
+{
+  "reanimated": {
+    "staticFeatureFlags": {
+      "ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS": true,
+      "IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS": true
+    }
+  }
+}
+```
+
+After changing a flag, run `pod install` for iOS and rebuild the app. With Expo that means a new development build; reloading the JavaScript bundle changes nothing. Expo Go includes Reanimated already built with the default flags, so it cannot apply them. The same goes for a project that takes Reanimated prebuilt from RNRepo, unless you make it build Reanimated and Worklets from source.
+
+The file that is read is the `package.json` one folder above `ios/` and `android/`. In a monorepo that is the app's own manifest, not the one at the workspace root.
+
+To check what a build was compiled with, read the flag from JavaScript:
+
+```tsx
+import { getStaticFeatureFlag } from 'react-native-reanimated';
+
+console.log(getStaticFeatureFlag('IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS'));
+```
+
+The three flags on this page all default to `false` in Reanimated 4.7.1 and 4.8.0. The [Reanimated feature flags guide](https://docs.swmansion.com/react-native-reanimated/docs/guides/feature-flags/) lists every flag and is the source for the behavior described here.
+
+### Synchronous prop updates
+
+`ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS` exists since Reanimated 4.0 and `IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS` since 4.2. Each works on its own platform only.
+
+**What they do.** By default Reanimated applies every animated style through a shadow tree commit, which includes a layout pass. With these flags, styles that cannot change layout are written straight to the native view on the UI thread. That covers transforms, opacity, colors, border radius and a few others. Any other style still goes through a commit.
+
+**When it matters.** Fluid Tabs moves the row of pages, the collapsing header and the tab pill with transforms, on every frame of a swipe or a scroll. Those are the updates these flags take off the commit path. The example app in this repository builds with both turned on.
+
+**What it costs.** The Reanimated guide lists these side effects:
+
+- React Native's own touch handling does not see where a synchronous transform has put a view. A `Pressable` from `react-native` inside an animated view can fire `onPressIn` and then drop `onPress`. For controls in your header and pages, use `Pressable`, the touchables or a `GestureDetector` from `react-native-gesture-handler`. The default tab bar already takes its taps through Gesture Handler. Reanimated tracks the problem in [issue #10121](https://github.com/software-mansion/react-native-reanimated/issues/10121).
+- Synchronous updates and committed updates are not applied together, so two styles animated in one frame can be slightly out of step.
+- A layout animation or shared element transition that starts later can begin from a stale value of a prop that was last written synchronously. Reanimated 4.7 added a dynamic flag, `TRACK_SYNCHRONOUS_PROPS_IN_LAYOUT_ANIMATIONS`, for the screens where that shows.
+
+### Commit pausing
+
+`DISABLE_COMMIT_PAUSING_MECHANISM` exists since Reanimated 4.0.
+
+> Turn this flag on only together with React Native's `preventShadowTreeCommitExhaustion`, covered in the next section. Reanimated's guide warns that without it the app can stop responding, because React's commits are starved.
+
+```json title="package.json"
+{
+  "reanimated": {
+    "staticFeatureFlags": {
+      "DISABLE_COMMIT_PAUSING_MECHANISM": true,
+      "ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS": true,
+      "IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS": true
+    }
+  }
+}
+```
+
+**What it does.** React commits its renders to the shadow tree from the JavaScript thread, and Reanimated commits animated props to the same tree from the UI thread. By default, when React commits, Reanimated holds its own commits back until that render has been mounted, and its animated values are carried in React's commit instead. This flag removes the hold.
+
+**When it matters.** While the hold is in force, an animated prop that needs a commit waits for React. Reanimated's guide describes the flag as a way to remove jitter from animated components, such as a sticky header, during a scroll. With the synchronous flags on, transforms and opacity are applied before the hold is checked, so what it can still delay is animated layout: the default tab bar's pill width in its scrollable layout, for example, or an animated height in your own header. We have not measured this flag separately from the other two.
+
+**What it costs.** It is only safe with the React Native flag below, and that flag takes either a patched React Native built from source or React Native's experimental release level.
+
+## React Native's commit exhaustion flag
+
+**What it is.** `preventShadowTreeCommitExhaustion` is a React Native feature flag, available since React Native 0.81. A commit that finds the shadow tree was changed by another thread starts again. With the flag off, it retries until it gets through. With it on, a commit that has failed three times takes a lock and finishes.
+
+**When it matters.** Only as the partner of `DISABLE_COMMIT_PAUSING_MECHANISM`. Once Reanimated no longer holds its commits back, it can commit on every frame of an animation, and a React commit can keep losing to it. This flag puts a limit on that. On its own it is not something Fluid Tabs needs.
+
+**How to turn it on.** In React Native 0.88.1 the flag is off in the default (stable) set and on in the experimental set. We found no supported setting in React Native 0.88.1 that switches a single flag for an app: flags come from one provider that can be installed once, and React Native's own startup code installs it for the chosen release level. That leaves two routes.
+
+### Change the default and build React Native from source
+
+This is the route the Reanimated guide gives. Change the flag's default in React Native's source:
+
+```diff title="node_modules/react-native/ReactCommon/react/featureflags/ReactNativeFeatureFlagsDefaults.h"
+   bool preventShadowTreeCommitExhaustion() override {
+-    return false;
++    return true;
+   }
+```
+
+On Android, React Native 0.88.1 hands its native code a Kotlin flag provider, and that provider's default lives in a second file. As we read the source, that is the value an Android build uses, so change it as well. The Reanimated guide shows only the header, and we have not confirmed on an Android device which of the two takes effect.
+
+```diff title="node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/internal/featureflags/ReactNativeFeatureFlagsDefaults.kt"
+-  override fun preventShadowTreeCommitExhaustion(): Boolean = false
++  override fun preventShadowTreeCommitExhaustion(): Boolean = true
+```
+
+Keep the change with patch-package, `yarn patch` or `pnpm patch`, so an install does not undo it.
+
+The change reaches the app only when React Native is compiled with it, not taken prebuilt. With Expo, set `buildReactNativeFromSource` in the [expo-build-properties](https://docs.expo.dev/versions/latest/sdk/build-properties/) plugin and make a new build:
+
+```json title="app.json"
+{
+  "expo": {
+    "plugins": [
+      ["expo-build-properties", { "buildReactNativeFromSource": true }]
+    ]
+  }
+}
+```
+
+In a bare React Native app, follow the steps in the Reanimated guide: a source build of `react-native` in `android/settings.gradle`, described in React Native's [build from source](https://reactnative.dev/contributing/how-to-build-from-source#update-your-project-to-build-from-source) page, and `ENV['RCT_USE_PREBUILT_RNCORE'] = '0'` in `ios/Podfile`.
+
+**What it costs.** Native builds take much longer once React Native is compiled from source. The patch is written against one React Native version, so read it again on every upgrade, and remove it when a React Native release turns the flag on by default.
+
+### Use the experimental release level
+
+React Native groups its flags into stable, canary and experimental sets, and picks one when the app starts. Choosing the experimental set turns this flag on without a patch.
+
+- With Expo, set `reactNativeReleaseLevel` to `'experimental'` in the expo-build-properties plugin.
+- In a bare app, pass the level where the app starts React Native: `DefaultNewArchitectureEntryPoint.releaseLevel` on Android, set before it loads, and the `releaseLevel` argument of `RCTReactNativeFactory` on iOS.
+
+**What it costs.** Every other flag in that set comes with it. In React Native 0.88.1 that includes the C++ implementation of React Native's Animated and its shared animation backend, among others. The Reanimated guide no longer recommends this route for that reason, and we have not tested Fluid Tabs at that level.
+
+## The Worklets display link on ProMotion iPhones
+
+**The symptom.** On an iPhone with a 120 Hz display, a list that is slowing down after a flick moves only on every other frame. It is easiest to see late in the slow-down, where iOS lowers the display to 60 Hz and the list is left moving at about 30 frames a second: a small shake as it comes to rest.
+
+**The cause.** Worklets runs the UI thread's animation frames from a display link, and on iOS it pauses that link after every frame. Since Worklets 0.14 the UI runtime asks for a frame only when it has work to do. A worklet that follows a list's scroll position asks for one on every scroll event, so all through a scroll the link is switched on for one frame and off again, and iOS halves the rate at which the list itself moves. The report is [react-native-reanimated#11596](https://github.com/software-mansion/react-native-reanimated/issues/11596).
+
+**Who is affected.** Apps on Worklets 0.14.0, the version Reanimated 4.8 requires, running on an iPhone with a 120 Hz display, on any screen where a worklet reads a list's scroll position. Fluid Tabs tracks every list's scroll position in a worklet, so each screen that uses it qualifies. Android is not involved.
+
+Worklets 0.13.0, which Reanimated 4.7 requires, ships the same file, byte for byte. Its UI runtime works differently, though: it asks for the next frame on every frame, from inside the frame callback, so the link is switched back on in the same pass that paused it. That is the pattern the report found to be smooth. So by our reading 0.13.0 does not show the symptom, but we have not measured it on a device.
+
+To check whether this is what you are seeing, mount an empty frame callback next to the screen. The report found the scroll smooth with one in place, because it keeps the link from pausing at all. Treat it as a test, not as the fix:
+
+```tsx
+import { useFrameCallback } from 'react-native-reanimated';
+
+function KeepDisplayLinkRunning() {
+  useFrameCallback(() => {
+    'worklet';
+  });
+  return null;
+}
+```
+
+**The workaround.** Pause the link only after four frames in a row with nothing to do, instead of after every frame. This is the change proposed in the report, written out in full against the published file; the report says the list slows down smoothly with it on the device that showed the problem. Paths are relative to the `react-native-worklets` package folder. The published `AnimationFrameQueue.mm` is identical in 0.13.0 and 0.14.0, so the same change applies to either.
+
+```diff title="react-native-worklets 0.14.0 (and 0.13.0)"
+--- a/apple/worklets/apple/AnimationFrameQueue.mm
++++ b/apple/worklets/apple/AnimationFrameQueue.mm
+@@ -18,6 +18,9 @@
+ #import <React/RCTUtils.h>
+
+ constexpr auto TIME_SAMPLES_AMOUNT = 4;
++// Frames in a row with nothing to do before the display link pauses.
++// See software-mansion/react-native-reanimated#11596.
++constexpr auto IDLE_FRAMES_BEFORE_PAUSE = 4;
+
+ namespace FrameRateRange {
+ const auto BEST = CAFrameRateRangeMake(60, 120, 120);
+@@ -34,6 +37,7 @@
+   std::chrono::duration<double, std::milli> timeDeltas_[TIME_SAMPLES_AMOUNT];
+   int timeDeltaIndex_;
+   CAFrameRateRange currentFrameRate_;
++  int idleFrames_;
+ }
+
+ typedef void (^AnimationFrameCallback)(WorkletsDisplayLink *displayLink);
+@@ -70,11 +74,12 @@
+
+ - (void)requestAnimationFrame:(std::function<void(double)>)callback
+ {
+-  {
+-    std::lock_guard<std::mutex> lock(callbacksMutex_);
+-    frameCallbacks_.push_back(callback);
+-  }
+-  [self scheduleQueueExecution];
++  // Under the same lock as the check in executeQueue, so a request cannot
++  // land between that check and a pause.
++  std::lock_guard<std::mutex> lock(callbacksMutex_);
++  frameCallbacks_.push_back(callback);
++  idleFrames_ = 0;
++  [displayLink_ setPaused:FALSE];
+ }
+
+ - (void)invalidate
+@@ -85,17 +90,21 @@
+
+ #pragma mark-- private
+
+-- (void)scheduleQueueExecution
+-{
+-  [displayLink_ setPaused:FALSE];
+-}
+-
+ - (void)executeQueue:(WorkletsDisplayLink *)displayLink
+ {
+   RCTAssertMainQueue();
+
+-  auto frameCallbacks = [self pullCallbacks];
+-  [displayLink_ setPaused:TRUE];
++  std::vector<std::function<void(double)>> frameCallbacks;
++  {
++    std::lock_guard<std::mutex> lock(callbacksMutex_);
++    frameCallbacks.swap(frameCallbacks_);
++    if (frameCallbacks.empty()) {
++      if (++idleFrames_ >= IDLE_FRAMES_BEFORE_PAUSE) {
++        [displayLink_ setPaused:TRUE];
++      }
++      return;
++    }
++  }
+
+ #if TARGET_OS_OSX
+   auto targetTimestamp = displayLink.timestamp + displayLink.duration;
+@@ -143,11 +152,4 @@
+   }
+ }
+
+-- (std::vector<std::function<void(double)>>)pullCallbacks
+-{
+-  RCTAssertMainQueue();
+-  std::lock_guard<std::mutex> lock(callbacksMutex_);
+-  return std::move(frameCallbacks_);
+-}
+-
+ @end
+```
+
+Make the edit, then let your package manager record it. With patch-package, edit the file under `node_modules`, run the command below, and add `"postinstall": "patch-package"` to your scripts:
+
+```bash
+npx patch-package react-native-worklets
+```
+
+With Yarn 2 or later, `yarn patch` prints a temporary folder. Edit the file there, then commit the folder:
+
+```bash
+yarn patch react-native-worklets
+yarn patch-commit -s path/to/the/printed/folder
+```
+
+This is native code, so rebuild the iOS app afterwards. Like the static flags, it has no effect in Expo Go or anywhere else Worklets comes prebuilt.
+
+**What it costs.** At most four empty display link ticks after the last frame anything asked for. The link still pauses when nothing animates.
+
+**When to remove it.** When this page was written, on 30 November 2026, the report was open with no fix linked to it, 0.14.0 was the newest Worklets release, and the file was unchanged on the upstream main branch. Check the report whenever you upgrade Worklets, and delete the patch once a release fixes it. The patch is recorded against one Worklets version, so read it again at each upgrade instead of carrying it forward.
+
+## The header on iOS
+
+From version 2.0.0, iOS draws your header and tab bar once, above the pages, in a build that includes the library's native views. That is the cheaper arrangement. In the fallback, as in Expo Go, in a build made before you installed 2.0.0, or with `nativeHeaderScroll={false}`, each tab draws its own copy of the header inside its list. Your header is then rendered and laid out once per tab, and each copy follows its own list as it scrolls.
+
+Like the settings above, this comes with the native build: make a new one after you install or upgrade the library. [One header on iOS](/docs/guides/headers#one-header-on-ios) describes how the header behaves and when you get the fallback.

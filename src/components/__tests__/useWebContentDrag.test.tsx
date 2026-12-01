@@ -248,9 +248,11 @@ it('gives horizontal mouse movement back to the pager', () => {
 
 it('resolves a large ambiguous diagonal as vertical using the shared classifier', () => {
   down();
-  recognize(20, 20);
+  recognize(14, 14);
   expect(GestureStateManager.activate).not.toHaveBeenCalled();
-  recognize(30, 30);
+  // Ambiguous diagonals count as scrolling once travel reaches a third more
+  // than the larger activation distance (20 points by default).
+  recognize(20, 20);
   expect(GestureStateManager.activate).toHaveBeenCalledWith(7);
 });
 

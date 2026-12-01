@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ImageSourcePropType } from 'react-native';
 
-export type DemoScreen = 'home' | 'x' | 'instagram' | 'lab';
+export type DemoScreen =
+  | 'home'
+  | 'x'
+  | 'instagram'
+  | 'lab'
+  | 'navigation'
+  | 'nested';
 
 export interface Photo {
   id: string;
@@ -91,6 +97,34 @@ export const REPLIES: Post[] = POSTS.map((post, i) => ({
 }));
 export const LIKED_POSTS = [...POSTS].reverse();
 export const TAGGED_PHOTOS = [...GALLERY].reverse();
+
+export interface Message {
+  id: string;
+  from: string;
+  text: string;
+  time: string;
+  photo: Photo;
+  unread: boolean;
+}
+const SENDERS = [
+  'Ines Calder',
+  'Theo Marsh',
+  'Priya Nair',
+  'Jonas Weber',
+  'Mara Lind',
+  'Callum Ortiz',
+];
+export const MESSAGES: Message[] = REPLIES.slice(0, 24).map((reply, i) => ({
+  id: `message-${i}`,
+  from: SENDERS[i % SENDERS.length]!,
+  text: reply.text,
+  time: reply.time,
+  photo: PHOTOS[(i + 2) % PHOTOS.length]!,
+  unread: i < 3,
+}));
+export const UNREAD_MESSAGES = MESSAGES.filter(
+  (message) => message.unread
+).length;
 
 export const keyById = (item: { id: string }) => item.id;
 export const photoItemType = () => 'photo';

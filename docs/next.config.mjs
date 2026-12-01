@@ -14,6 +14,8 @@ const config = {
       { source: '/demo/x', destination: '/demo/index.html' },
       { source: '/demo/instagram', destination: '/demo/index.html' },
       { source: '/demo/lab', destination: '/demo/index.html' },
+      { source: '/demo/navigation', destination: '/demo/index.html' },
+      { source: '/demo/nested', destination: '/demo/index.html' },
     ];
   },
 };

@@ -53,7 +53,7 @@ Required
 number
 ```
 
-Tab bar height.
+Tab bar height kept above the pages: 0 when the bar is drawn at the bottom.
 
 ## topInset
 
@@ -75,8 +75,6 @@ number
 
 Minimum visible collapsible header height after chrome collapse.
 
-> **Unreleased:** this value is merged into `main` and is not included in npm `1.5.1`.
-
 See [retaining part of the header](/docs/guides/headers#keep-part-of-the-header-visible) for the layout and custom tab-bar behavior.
 
 ## contentTop
@@ -88,5 +86,5 @@ number
 ```
 
 Fixed chrome height when the collapsing header is fully collapsed
-(pinned header + top inset + min header + tab bar). Handy for positioning a
-custom sticky element or a RefreshControl.
+(pinned header + top inset + min header + the tab bar when it is at the
+top). Handy for positioning a custom sticky element or a RefreshControl.

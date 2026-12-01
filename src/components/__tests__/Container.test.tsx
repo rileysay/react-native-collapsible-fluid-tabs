@@ -131,7 +131,13 @@ function swipe(direction: 'next' | 'previous' = 'next') {
   const gesture = currentGesture();
   const sign = direction === 'next' ? -1 : 1;
   act(() => {
-    gesture.onActivate!({ translationX: 15 * sign } as ActivateEvent);
+    // The pager follows where the finger is on the screen, not the pan's own
+    // count of its travel.
+    gesture.onActivate!({
+      translationX: 15 * sign,
+      absoluteX: 150 + 15 * sign,
+      numberOfPointers: 1,
+    } as ActivateEvent);
     gesture.onDeactivate!({
       translationX: 80 * sign,
       velocityX: 1500 * sign,
@@ -234,6 +240,21 @@ it('does not restart a tab-tap animation when the parent acknowledges it', () =>
   expect(withTiming).toHaveBeenCalledTimes(1);
   renderPager({ index: 3, onIndexChange: jest.fn() });
   expect(withTiming).toHaveBeenCalledTimes(1);
+});
+
+it('jumps to a pressed tab without animating when animateTabPress is false', () => {
+  renderPager({ animateTabPress: false });
+  act(() => tabBar.onTabPress(3));
+  expect(pagerRef.current!.getIndex()).toBe(3);
+  expect(withTiming).not.toHaveBeenCalled();
+  expect(withSpring).not.toHaveBeenCalled();
+});
+
+it('still slides a swipe when animateTabPress is false', () => {
+  renderPager({ animateTabPress: false });
+  swipe();
+  expect(pagerRef.current!.getIndex()).toBe(2);
+  expect(withSpring).toHaveBeenCalledTimes(1);
 });
 
 it.each([false, true])(
@@ -344,7 +365,9 @@ it('removes measured header spacing when its renderer is removed', () => {
   if (typeof onLayout !== 'function')
     throw new Error('Expected a header layout callback');
   act(() =>
-    onLayout({ nativeEvent: { layout: { height: 200 } } } as LayoutChangeEvent)
+    onLayout({
+      nativeEvent: { layout: { width: 300, height: 200 } },
+    } as LayoutChangeEvent)
   );
   expect(context.headerHeightValue).toBe(200);
   expect(context.minPageContentHeight).toBe(1000);
@@ -384,7 +407,7 @@ it('clamps the public minimum header height to the measured header height', () =
 
   act(() =>
     onLayout({
-      nativeEvent: { layout: { height: 40 } },
+      nativeEvent: { layout: { width: 300, height: 40 } },
     } as LayoutChangeEvent)
   );
 
@@ -402,7 +425,7 @@ it('updates the pager touch region when the minimum header height changes', () =
     throw new Error('Expected a header layout callback');
   act(() =>
     onLayout({
-      nativeEvent: { layout: { height: 200 } },
+      nativeEvent: { layout: { width: 300, height: 200 } },
     } as LayoutChangeEvent)
   );
   context.headerHeight.value = 200;
@@ -445,6 +468,18 @@ it('reuses the pager config across an unrelated render', () => {
   const previous = currentGesture();
   renderPager();
   expect(currentGesture()).toBe(previous);
+});
+
+it('reuses the pager config for as long as canSwipe is the same function', () => {
+  renderPager({ canSwipe: () => true });
+  const previous = currentGesture();
+  renderPager();
+  expect(currentGesture()).toBe(previous);
+
+  // A function written inline is a new one on every render, and sets the
+  // gesture up again each time.
+  renderPager({ canSwipe: () => true });
+  expect(currentGesture()).not.toBe(previous);
 });
 
 it.each([

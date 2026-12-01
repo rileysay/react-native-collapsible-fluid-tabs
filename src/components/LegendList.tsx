@@ -1,3 +1,4 @@
+import { HeaderSpacer } from './InitialLayout';
 import React, { useMemo } from 'react';
 import { Platform, View } from 'react-native';
 import type { LegendListRef } from '@legendapp/list/react-native';
@@ -14,6 +15,11 @@ import { renderListComponent } from '../utils/renderListComponent';
 import { useAutoRefreshControl } from './useAutoRefreshControl';
 import { useTrackedScrollRef } from './useTrackedScrollRef';
 import { useListScrollMetrics } from './useListScrollMetrics';
+import { useNativeChromeScrollComponent } from './NativeChrome';
+import {
+  useSingleHeader,
+  useSingleHeaderScrollComponent,
+} from './SingleHeader';
 
 // On web the browser scroll view should stay a plain DOM scroller; wrapping it
 // in a Native GestureDetector steals horizontal pointer drags from the pager.
@@ -122,8 +128,8 @@ export function LegendList<T>(props: TabsLegendListProps<T>) {
 
   // Static per layout (no shared values), so a plain View — an animated
   // style here would register a do-nothing Reanimated mapper per page.
-  // Just the safe-area inset + breathing room: the tab bar is top chrome and
-  // never overlaps the list bottom.
+  // The container's bottom inset + breathing room. That inset is the safe
+  // area, and the height of any tab bar drawn over the bottom of the pages.
   const footerSpacerHeight = bottomInset + FOOTER_GAP;
 
   const userListHeader = props.ListHeaderComponent;
@@ -132,7 +138,7 @@ export function LegendList<T>(props: TabsLegendListProps<T>) {
   const ListHeaderComponent = useMemo(
     () => (
       <>
-        <Animated.View style={headerSpacerStyle} />
+        <HeaderSpacer style={headerSpacerStyle} />
         {renderListComponent(userListHeader)}
       </>
     ),
@@ -161,16 +167,23 @@ export function LegendList<T>(props: TabsLegendListProps<T>) {
     listProps.style,
   ];
 
+  const renderScrollComponent = useSingleHeaderScrollComponent(
+    useNativeChromeScrollComponent(
+      listProps.renderScrollComponent ??
+        (Platform.OS === 'web' ? renderWebScrollComponent : undefined)
+    ),
+    nativeGesture
+  );
+  // With the header in the native host, the list's detector is already
+  // inside renderScrollComponent, under the page that registers it.
+  const singleHeader = useSingleHeader();
   const Component = AnimatedLegendList as unknown as React.ComponentType<any>;
 
   const list = (
     <Component
       {...listProps}
       style={style}
-      renderScrollComponent={
-        listProps.renderScrollComponent ??
-        (Platform.OS === 'web' ? renderWebScrollComponent : undefined)
-      }
+      renderScrollComponent={renderScrollComponent}
       refScrollView={trackedRef}
       refreshControl={refreshControl}
       // AnimatedLegendList forwards its scroll-view ref through Reanimated's
@@ -182,6 +195,10 @@ export function LegendList<T>(props: TabsLegendListProps<T>) {
       sharedValues={sharedValues}
       scrollEventThrottle={1}
       {...scrollMetrics}
+      scrollToOverflowEnabled={
+        props.scrollToOverflowEnabled ??
+        (Platform.OS === 'ios' && ctx.pullDownBehavior === 'stretch')
+      }
       overScrollMode={props.overScrollMode ?? 'never'}
       directionalLockEnabled={props.directionalLockEnabled ?? true}
       nestedScrollEnabled={props.nestedScrollEnabled ?? true}
@@ -192,7 +209,7 @@ export function LegendList<T>(props: TabsLegendListProps<T>) {
     />
   );
 
-  if (USE_DIRECT_WEB_SCROLL) return list;
+  if (USE_DIRECT_WEB_SCROLL || singleHeader) return list;
 
   return <ListDetector gesture={nativeGesture}>{list}</ListDetector>;
 }

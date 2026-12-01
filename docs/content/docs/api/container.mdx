@@ -73,8 +73,6 @@ Minimum height of the collapsible header left visible after scrolling.
 The tab bar stops below this strip instead of under the top inset alone.
 Defaults to 0 (header may collapse fully). Clamped to the measured header height.
 
-> **Unreleased:** this value is merged into `main` and is not included in npm `1.5.1`.
-
 See [retaining part of the header](/docs/guides/headers#keep-part-of-the-header-visible) for the layout and custom tab-bar behavior.
 
 ## tabBarHeight
@@ -85,7 +83,33 @@ Optional
 number
 ```
 
-Reserved tab bar height in layout units. Defaults to 56.
+Reserved tab bar height in layout units. Defaults to 56. With
+`tabBarPosition="bottom"` it is the room every list leaves below its
+content for the bar, on top of the bottom safe-area inset. For a bar
+that floats, that is its height and how far above the inset it sits.
+
+## tabBarPosition
+
+Optional
+
+```ts
+TabBarPosition
+```
+
+`TabBarPosition` is `'top' | 'bottom'`.
+
+Where the tab bar is drawn. `'top'` (default) puts it under the header,
+where it rides up as the header collapses. `'bottom'` draws it once over
+the bottom edge of the container, above the pages, as bottom navigation:
+nothing is reserved for it at the top, it stays put while the header
+collapses, and every list, including those of a container nested in one
+of the pages, leaves `tabBarHeight` below its content to scroll clear of
+it. A swipe between pages cannot start in the strip kept for the bar:
+`tabBarHeight` and the bottom safe-area inset, up from the bottom edge.
+A container nested in one of the pages draws a bottom bar of its own
+above this one.
+
+See [bottom navigation](/docs/guides/bottom-navigation) for a complete screen.
 
 ## initialIndex
 
@@ -136,6 +160,20 @@ boolean
 Tapping the already-active tab scrolls its list back to the top (the X
 behavior). Defaults to `true`; set `false` to make re-taps inert.
 
+## animateTabPress
+
+Optional
+
+```ts
+boolean
+```
+
+Whether pressing a tab slides the pages to it. Defaults to `true`. Set
+`false` to jump straight to the pressed tab, as bottom navigation usually
+does. A tab bar that follows `pagerOffset`, as the default one does, jumps
+with it. Swipes still slide, and pressing the active tab still scrolls it
+to the top.
+
 ## renderTabBar
 
 Optional
@@ -144,7 +182,11 @@ Optional
 (props: TabBarRenderProps) => ReactNode
 ```
 
-Custom tab bar; omit for the default pill bar, or return null to hide it. Set tabBarHeight to 0 to remove its reserved space.
+Custom tab bar; omit for the default pill bar, or return null to hide it.
+Set tabBarHeight to 0 to remove its reserved space. With
+`tabBarPosition="bottom"` it is rendered in a slot pinned to the bottom
+edge, where it can fill the width or float: `bottomInset` in its props is
+the safe-area inset to keep clear of.
 
 ## containerStyle
 
@@ -176,6 +218,32 @@ boolean
 
 Allow vertical dragging on the collapsible header and tab bar. Defaults to true.
 
+## nativeHeaderScroll
+
+Optional
+
+```ts
+boolean
+```
+
+iOS only. Defaults to true. The header and tab bar are drawn once, above
+the pages, and a drag that starts on them, including on a button in them,
+scrolls the active list with the system's own scrolling: it flings,
+bounces and pulls to refresh as a drag on the list does. A sideways swipe
+on the pages still goes to the pager first. Whether one can start on the
+header is set by `swipeGestureTopInset`.
+
+It needs the library's native views in the app's build: a development or
+store build made after installing version 2.0.0 or later, by running
+`pod install` and rebuilding or by making a new EAS build. Expo Go does
+not have them. Without them, or with `nativeHeaderScroll={false}`, iOS
+draws a copy of the header inside each tab's list instead. Setting it to
+true in a build without them also warns once in development. Android and
+web ignore this prop. Changing it while the container is on screen resets
+the pager and its pages, as changing the tabs does.
+
+See [one header on iOS](/docs/guides/headers#one-header-on-ios) for how the header behaves and when iOS falls back to a header per tab.
+
 ## swipeActivationDistance
 
 Optional
@@ -205,22 +273,9 @@ number
 ```
 
 Required dominance of one axis over the other. Defaults to 1.4; values
-below 1 are clamped to 1. Ambiguous diagonals yield to scrolling after
-twice the larger activation distance. Direction locks until release.
-
-## momentumSwipeFailDistance
-
-Optional · **Deprecated**
-
-```ts
-number
-```
-
-See the [usage guides](/docs/quick-start) for how this value fits into a screen.
-
-> Ignored. Direction recognition now uses the same ratio and
-distances during momentum as at rest. Use swipeDirectionRatio,
-swipeActivationDistance and swipeFailDistance to tune recognition.
+below 1 are clamped to 1. Ambiguous diagonals yield to scrolling after a
+third more than the larger activation distance. Direction locks until
+release.
 
 ## swipeGestureTopInset
 
@@ -230,10 +285,81 @@ Optional
 SwipeGestureTopInset
 ```
 
+`SwipeGestureTopInset` is `'auto' | number`.
+
 Top area where the horizontal pager pan should not activate. `'auto'`
 (default) follows the currently visible pinned header, safe-area inset,
-collapsible header, and tab bar. A number reserves a fixed area instead.
-Pass `0` to allow pager swipes from the full page height.
+collapsible header, and the tab bar when it is at the top. A number
+reserves a fixed area instead. Pass `0` to allow pager swipes from the
+top of the page down.
+
+## swipeEdgeMargin
+
+Optional
+
+```ts
+number
+```
+
+Width of the strip at the left edge where a pager swipe cannot start,
+which leaves room for the system back gesture. Defaults to 20. Pass `0`
+to let swipes start at the edge; negative values clamp to 0, and
+non-finite values fall back to the default.
+
+## canSwipe
+
+Optional
+
+```ts
+(swipe: SwipeAttempt) => boolean
+```
+
+A worklet that narrows which sideways swipes this pager takes. It is
+asked once a touch is seen to be a sideways swipe: `translationX` is how
+far the touch has moved sideways (negative towards the next page) and
+`startX` where on the screen it came down. Return `false` to turn the
+swipe down.
+
+Containers nested in each other's pages share swipes without it. A swipe
+that starts on the inner pager is the inner pager's while it has a tab
+that way. From its first tab going back, or its last tab going forward,
+the swipe goes to the outer pager when that one, or a pager it sits in
+in turn, has a page that way; when none has, the inner pager keeps it and
+stretches past its end as a pager on its own does. A touch that came down
+outside the inner pager, or one made while the outer pager is on its way
+to another page, is the outer pager's. Only one of them moves for any one
+touch.
+
+So `canSwipe` is for the swipes the rule would give this pager and it
+should not have. Whatever an inner pager turns down goes to the outer
+one: returning `false` for a swipe back that starts at the left edge of
+the screen hands just those over. An outer pager is asked only about
+swipes the pagers inside it have left to it.
+
+It is called on the UI thread, so it must be a worklet: start it with the
+`'worklet'` directive. A plain function throws when the pager calls it on
+iOS and Android. Keep it the same function between renders, defined
+outside the component or wrapped in `useCallback`, because a new one sets
+this pager's gesture up again, and that of every pager it sits in. It can
+be asked more than once about one touch, and is also asked with a
+`translationX` of 1 and -1, to learn whether a swipe either way from
+`startX` would be this pager's, so it should have no side effects.
+
+See [nested pagers](/docs/guides/nested-pagers) for how containers share swipes and when to narrow them.
+
+The swipe it is asked about is a `SwipeAttempt`:
+
+### translationX
+
+`number`
+
+How far the touch has moved sideways: negative towards the next page, positive towards the one before.
+
+### startX
+
+`number`
+
+Where on the screen, from its left edge, the touch came down.
 
 ## springConfig
 
@@ -243,7 +369,21 @@ Optional
 SpringConfig
 ```
 
-Spring for gesture releases. Programmatic navigation uses a timing animation.
+Spring for the settle after a swipe is let go. Programmatic navigation
+uses a timing animation.
+
+A spring that does not bounce, as the default does not, is the slowest the
+settle will be. A slow release moves with it as given. A fast flick with
+little of the way left replaces its stiffness, damping and mass with a
+stiffer spring fitted to that release, so the page carries on at the
+finger's speed and eases in instead of braking as it is let go. Either
+way the settle ends as soon as the page is within a tenth of a point of
+where it stops. A spring that bounces, with damping below
+`2 * Math.sqrt(stiffness * mass)`, is used as given for every release.
+
+A page flicked back in from past the first or last page keeps three
+tenths of the finger's speed, the share of the finger's movement it was
+following there.
 
 ### damping
 
@@ -323,6 +463,8 @@ Optional
 ```ts
 PullDownBehavior
 ```
+
+`PullDownBehavior` is `'stretch' | 'static'`.
 
 How the page behaves on pull-down at the top.
 

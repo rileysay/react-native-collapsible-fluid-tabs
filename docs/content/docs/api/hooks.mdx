@@ -37,7 +37,7 @@ Render the overlay as a sibling of a list inside a tab. The hook supplies values
 
 `contentTop` is the fixed height when fully collapsed: pinned header + top inset + effective `minHeaderHeight` + tab bar. It does not follow the header's current visible height during scrolling. `minHeaderHeight` is a number clamped to the measured header height. See [header values](/docs/api/header-values) for every return value.
 
-> **Unreleased:** `minHeaderHeight` and the retained-header calculation are merged into `main`. In npm `1.5.1`, the header collapses fully and `contentTop` is pinned header + top inset + tab bar.
+With the bar [at the bottom](/docs/guides/bottom-navigation), nothing is kept for it at the top. The hook's `tabBarHeight` is then `0`, and `contentTop` leaves the tab bar out.
 
 This hook throws when called outside `Tabs.Container`. Use a child component such as `HeaderOverlay`; calling the hook in the same component that returns the container does not place that hook inside its provider.
 
@@ -46,6 +46,17 @@ This hook throws when called outside `Tabs.Container`. Use a child component suc
 The lower-level context exposes the container's coordination state. Prefer `useCollapsibleHeader` when you only need header values, so your code depends on a smaller surface.
 
 It includes shared values such as `activeIndex`, `pagerOffset`, and the per-page offsets, plus internal list and gesture registration state. `activeIndex` is the selected navigation target, while `pagerOffset` follows the fractional visual position during a swipe or animation. Read shared values in Reanimated worklets for animation; shared-value updates do not cause React renders. Avoid reading `.value` during render, as explained in the [Reanimated shared-value reference](https://docs.swmansion.com/react-native-reanimated/docs/core/useSharedValue/). This hook throws outside `Tabs.Container`.
+
+Two more values describe the pager while it moves:
+
+- `pagerPosition` is where the pager is, in pages, without the clamp that `pagerOffset` has. It reads below `0`, or above the last index, while the pager is dragged or springing back past its first or last page. Use it when that stretch should show, and `pagerOffset` when a value should stop at the ends.
+- `pagerPanning` is `true` while a finger is moving the pager: from the moment a swipe takes hold until that touch ends. It is `false` while a page settles after it is let go, and while it slides after a tab press.
+
+Both are derived values, which can be read and not written. Read them in worklets, like the others.
+
+Two context fields mean something else when a bar is [at the bottom](/docs/guides/bottom-navigation). `tabBarHeight` is the height kept for the bar above the pages, so it is `0` there. `bottomInset` is the room every list leaves below its content: the bottom safe-area inset, plus the bottom bar of this container and of any container it is [nested in](/docs/guides/nested-pagers).
+
+A component inside a nested container reads the nearest container's context. It does not see the outer one.
 
 ## useTabIndex
 

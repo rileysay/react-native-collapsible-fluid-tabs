@@ -97,10 +97,12 @@ export function useAutoRefreshControl(
     }
   }, [onRefresh]);
 
-  // Android stretch mode: hand the refresh config to the Container's custom
-  // pull before paint, including when an unchanged controlled value must win.
+  // Header pulls on iOS must invoke the same refresh handler as native list
+  // pulls. Keep the native control; only share its configuration with the pager.
+  const reportsRefresh =
+    usesCustomPull || (Platform.OS === 'ios' && pullDownBehavior === 'stretch');
   useLayoutEffect(() => {
-    if (!usesCustomPull) return;
+    if (!reportsRefresh) return;
     reportRefreshConfig(
       index,
       hasControl
@@ -119,12 +121,12 @@ export function useAutoRefreshControl(
     refreshRevision,
     refreshing,
     reportRefreshConfig,
-    usesCustomPull,
+    reportsRefresh,
   ]);
   useLayoutEffect(() => {
-    if (!usesCustomPull) return;
+    if (!reportsRefresh) return;
     return () => reportRefreshConfig(index, null);
-  }, [index, reportRefreshConfig, usesCustomPull]);
+  }, [index, reportRefreshConfig, reportsRefresh]);
 
   const needsOffset =
     hasControl &&

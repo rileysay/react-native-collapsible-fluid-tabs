@@ -2,7 +2,12 @@
   "compilerOptions": {
     "rootDir": ".",
     "paths": {
-      "react-native-collapsible-fluid-tabs": ["./src/index"]
+      "react-native-collapsible-fluid-tabs": ["./src/index"],
+      // The example keeps its own node_modules, with a second copy of React's
+      // types in it. Two copies do not count as the same types, so every file
+      // is pointed at this one.
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
     },
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,

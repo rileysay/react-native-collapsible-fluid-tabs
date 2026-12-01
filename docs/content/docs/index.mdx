@@ -33,6 +33,12 @@ A `Tabs.Container` coordinates the header, pager, and scroll positions. Each `Ta
 
 This illustrates the composition. The [quick start](/docs/quick-start) defines all the components and data.
 
+## Three ways to use it
+
+- **Top tabs.** A header that collapses, a tab bar under it, and pages that scroll. This is the default, and the [quick start](/docs/quick-start) builds it.
+- **Bottom navigation.** With `tabBarPosition="bottom"` the bar is drawn over the bottom edge, as an app's main tabs. See [bottom navigation](/docs/guides/bottom-navigation).
+- **Nested.** A container inside a page of another, such as a profile with top tabs inside bottom navigation. The two share sideways swipes without any setup. See [nested pagers](/docs/guides/nested-pagers).
+
 ## What comes with it
 
 - **Collapsing and pinned headers** that make room for content.

@@ -40,15 +40,55 @@ if (pkg.name !== 'react-native-collapsible-fluid-tabs') throw new Error('Expecte
 const sourceFiles = ['src/types.ts', 'src/hooks.ts', 'src/components/DefaultTabBar.tsx'];
 const interfaces = {};
 const sourceHashes = {};
+// An interface can extend another by name, or one narrowed with Omit, Pick or
+// Partial. The first kind stays a name in `extends`. The second is read here as
+// { base, only, without, optional } and turned into properties further down,
+// once every interface is known. Any other shape stops the sync, so a page
+// cannot quietly lose the properties it inherits.
+function keyNames(node, ast) {
+  return (ts.isUnionTypeNode(node) ? node.types : [node]).map((member) => {
+    if (ts.isLiteralTypeNode(member) && ts.isStringLiteral(member.literal)) return member.literal.text;
+    throw new Error('Expected property names, found ' + member.getText(ast));
+  });
+}
+function narrowedBase(node, ast) {
+  const name = ts.isExpressionWithTypeArguments(node) ? node.expression.getText(ast) : ts.isTypeReferenceNode(node) ? node.typeName.getText(ast) : null;
+  if (!name) throw new Error('Cannot read the inherited type ' + node.getText(ast));
+  const [first, second] = node.typeArguments ?? [];
+  if (!first) return { base: name, only: null, without: [], optional: false };
+  if (name === 'Partial') return { ...narrowedBase(first, ast), optional: true };
+  if (name === 'Omit' && second) {
+    const inner = narrowedBase(first, ast);
+    return { ...inner, without: [...inner.without, ...keyNames(second, ast)] };
+  }
+  if (name === 'Pick' && second) {
+    const inner = narrowedBase(first, ast);
+    const keys = keyNames(second, ast);
+    return { ...inner, only: inner.only ? inner.only.filter((key) => keys.includes(key)) : keys };
+  }
+  throw new Error('Cannot read the inherited type ' + node.getText(ast));
+}
+const narrowed = {};
+// Named types that stand for a short union, such as 'top' | 'bottom'. A page
+// spells one out under the property that uses it; they are not written to
+// library.json.
+const aliases = {};
 for (const file of sourceFiles) {
   const source = (await fs.readFile(path.join(library, file), 'utf8')).replaceAll('\r\n', '\n');
   sourceHashes[file] = createHash('sha256').update(source).digest('hex');
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   for (const node of ast.statements) {
+    if (ts.isTypeAliasDeclaration(node) && !node.typeParameters && ts.isUnionTypeNode(node.type)) {
+      const text = node.type.getText(ast);
+      if (!text.includes('\n')) aliases[node.name.text] = text;
+    }
     if (!ts.isInterfaceDeclaration(node) || node.name.text.startsWith('Internal')) continue;
+    const inherited = node.heritageClauses?.flatMap((clause) => clause.types.map((type) => narrowedBase(type, ast))) ?? [];
+    const byName = inherited.filter((entry) => !entry.only && !entry.without.length && !entry.optional);
+    if (byName.length < inherited.length) narrowed[node.name.text] = inherited.filter((entry) => !byName.includes(entry));
     interfaces[node.name.text] = {
       file,
-      extends: node.heritageClauses?.flatMap((clause) => clause.types.map((type) => type.expression.getText(ast))) ?? [],
+      extends: byName.map((entry) => entry.base),
       properties: node.members.filter(ts.isPropertySignature).map((member) => ({
         name: member.name.getText(ast),
         optional: !!member.questionToken,
@@ -58,6 +98,25 @@ for (const file of sourceFiles) {
       })),
     };
   }
+}
+function collectProperties(name) {
+  const value = interfaces[name];
+  return value ? [...value.extends.flatMap(collectProperties), ...value.properties] : [];
+}
+// Narrowed bases become properties of the interface itself, ahead of its own
+// and in the order their base declares them, so both this script and the site
+// read one flat list.
+for (const [name, entries] of Object.entries(narrowed)) {
+  const bases = [...new Set(entries.map((entry) => entry.base))];
+  const inherited = entries.flatMap(({ base, only, without, optional }) => {
+    if (!interfaces[base]) throw new Error(name + ' narrows ' + base + ', which is not one of the documented interfaces.');
+    return collectProperties(base)
+      .map((prop, position) => ({ prop, position, base }))
+      .filter(({ prop }) => (!only || only.includes(prop.name)) && !without.includes(prop.name))
+      .map((entry) => ({ ...entry, prop: { ...entry.prop, optional: optional || entry.prop.optional } }));
+  });
+  inherited.sort((a, b) => bases.indexOf(a.base) - bases.indexOf(b.base) || a.position - b.position);
+  interfaces[name].properties = [...inherited.map((entry) => entry.prop), ...interfaces[name].properties];
 }
 const generated = { version: pkg.version, packageName: pkg.name, sourceHashes, peerDependencies: pkg.peerDependencies, optionalPeers: Object.entries(pkg.peerDependenciesMeta ?? {}).filter(([, metadata]) => metadata.optional).map(([name]) => name), interfaces };
 await writeGenerated('lib/generated/library.json', JSON.stringify(generated, null, 2) + '\n');
@@ -71,11 +130,15 @@ const apiPages = {
   TabBarRenderProps: ['tab-bar-values', 'Tab bar values', 'The values supplied to your renderTabBar function.'],
   TabsRef: ['ref', 'Imperative ref', 'Navigate to a tab from a parent component.'],
 };
-function collectProperties(name) {
-  const value = interfaces[name];
-  return value ? [...value.extends.flatMap(collectProperties), ...value.properties] : [];
-}
 const tick = String.fromCharCode(96);
+// The guide that shows a property in use, linked under its description.
+const guides = {
+  minHeaderHeight: 'See [retaining part of the header](/docs/guides/headers#keep-part-of-the-header-visible) for the layout and custom tab-bar behavior.',
+  tabBarPosition: 'See [bottom navigation](/docs/guides/bottom-navigation) for a complete screen.',
+  bottomInset: 'See [bottom navigation](/docs/guides/bottom-navigation#what-the-bar-is-given) for a bar that uses it.',
+  canSwipe: 'See [nested pagers](/docs/guides/nested-pagers) for how containers share swipes and when to narrow them.',
+  nativeHeaderScroll: 'See [one header on iOS](/docs/guides/headers#one-header-on-ios) for how the header behaves and when iOS falls back to a header per tab.',
+};
 for (const [name, [slug, title, description]] of Object.entries(apiPages)) {
   let markdown = '---\ntitle: ' + JSON.stringify(title) + '\ndescription: ' + JSON.stringify(description) + '\n---\n\n';
   markdown += 'Type: ' + tick + name + tick + '. [View library source](https://github.com/rileysay/react-native-collapsible-fluid-tabs/blob/main/' + interfaces[name].file + ').\n\n';
@@ -84,14 +147,13 @@ for (const [name, [slug, title, description]] of Object.entries(apiPages)) {
   for (const prop of collectProperties(name)) {
     markdown += '## ' + prop.name + '\n\n' + (prop.optional ? 'Optional' : 'Required') + (prop.deprecated ? ' · **Deprecated**' : '') + '\n\n';
     markdown += tick.repeat(3) + 'ts\n' + prop.type + '\n' + tick.repeat(3) + '\n\n';
+    if (aliases[prop.type]) markdown += tick + prop.type + tick + ' is ' + tick + aliases[prop.type] + tick + '.\n\n';
     markdown += (prop.description || 'See the [usage guides](/docs/quick-start) for how this value fits into a screen.') + '\n\n';
-    if (prop.name === 'minHeaderHeight') {
-      if (pkg.version === '1.5.1') markdown += '> **Unreleased:** this value is merged into `main` and is not included in npm `1.5.1`.\n\n';
-      markdown += 'See [retaining part of the header](/docs/guides/headers#keep-part-of-the-header-visible) for the layout and custom tab-bar behavior.\n\n';
-    }
+    if (guides[prop.name]) markdown += guides[prop.name] + '\n\n';
     if (prop.deprecated) markdown += '> ' + String(prop.deprecated) + '\n\n';
-    const nestedType = prop.name === 'springConfig' ? 'SpringConfig' : prop.name === 'colors' ? 'DefaultTabBarColors' : null;
+    const nestedType = prop.name === 'springConfig' ? 'SpringConfig' : prop.name === 'colors' ? 'DefaultTabBarColors' : prop.name === 'canSwipe' ? 'SwipeAttempt' : null;
     if (nestedType && interfaces[nestedType]) {
+      if (prop.name === 'canSwipe') markdown += 'The swipe it is asked about is a ' + tick + 'SwipeAttempt' + tick + ':\n\n';
       for (const field of collectProperties(nestedType)) {
         markdown += '### ' + field.name + '\n\n' + tick + field.type + tick + '\n\n' + field.description + '\n\n';
       }

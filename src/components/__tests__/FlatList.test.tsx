@@ -24,6 +24,7 @@ import { FlatList } from '../FlatList';
 jest.mock('react-native', () => ({
   Platform: { OS: 'android' },
   View: ({ children }: { children?: ReactNode }) => children ?? null,
+  StyleSheet: { create: (styles: unknown) => styles },
 }));
 jest.mock('react-native-gesture-handler', () => ({
   GestureDetector: ({ children }: { children?: ReactNode }) => children ?? null,

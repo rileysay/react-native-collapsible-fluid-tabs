@@ -5,7 +5,11 @@ import { act, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { GestureStateManager } from 'react-native-gesture-handler';
 
-import { useDirectionalPan } from '../useDirectionalPan';
+import {
+  useDirectionalPan,
+  type CanActivate,
+  type YieldEarly,
+} from '../useDirectionalPan';
 import type { DirectionConfig } from '../../utils/gestureDirection';
 
 jest.mock('react-native-gesture-handler', () => ({
@@ -34,14 +38,23 @@ const defaults: DirectionConfig = {
   verticalDistance: 10,
   ratio: 1.4,
 };
-const canPull = jest.fn(() => true);
+const canPull = jest.fn<boolean, Parameters<CanActivate>>(() => true);
+const canPage = jest.fn<boolean, Parameters<CanActivate>>(() => true);
+const onPagerReject = jest.fn();
+const yieldEarly = jest.fn<boolean, Parameters<YieldEarly>>(() => false);
 let pager: Callbacks;
 let pull: Callbacks;
 let root: Root;
 let host: HTMLDivElement;
 
 function Probe({ config }: { config: DirectionConfig }) {
-  const horizontal = useDirectionalPan('horizontal', config);
+  const horizontal = useDirectionalPan(
+    'horizontal',
+    config,
+    canPage,
+    onPagerReject,
+    yieldEarly
+  );
   const downward = useDirectionalPan('down', config, canPull);
   useLayoutEffect(() => {
     pager = horizontal;
@@ -60,7 +73,12 @@ function point(dx: number, dy: number, id = 0): Point {
   };
 }
 
-function dispatch(name: keyof Callbacks, points: Point[], reverse = false) {
+function dispatch(
+  name: keyof Callbacks,
+  points: Point[],
+  reverse = false,
+  changed: Point[] = points
+) {
   const gestures = reverse
     ? ([
         [pull, PULL],
@@ -75,7 +93,7 @@ function dispatch(name: keyof Callbacks, points: Point[], reverse = false) {
       callbacks[name]({
         handlerTag: tag,
         allTouches: points,
-        changedTouches: points,
+        changedTouches: changed,
         numberOfTouches: points.length,
       } as TouchEvent);
     }
@@ -99,6 +117,8 @@ function expectWinner(tag: number | null) {
 beforeEach(() => {
   jest.clearAllMocks();
   canPull.mockReturnValue(true);
+  canPage.mockReturnValue(true);
+  yieldEarly.mockReturnValue(false);
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -174,10 +194,11 @@ it('allows a short ambiguous diagonal to clarify into horizontal paging', () => 
 
 it('bounds an exactly diagonal drag and consistently favors scrolling', () => {
   down();
-  move(20, 20);
-  move(29, 29);
+  move(14, 14);
   expectWinner(null);
-  move(30, 30);
+  // Ambiguous diagonals count as scrolling once travel reaches a third more
+  // than the larger activation distance (20 points by default).
+  move(20, 20);
   expectWinner(PULL);
   expect(GestureStateManager.fail).toHaveBeenCalledWith(PAGER);
 });
@@ -231,16 +252,37 @@ it('measures window coordinates when the view moves underneath the finger', () =
 it('rejects an extra finger before direction selection without a centroid jump', () => {
   down();
   move(2, 3);
-  dispatch('onTouchesDown', [point(2, 3), point(200, 200, 1)]);
+  const joined = [point(2, 3), point(200, 200, 1)];
+  dispatch('onTouchesDown', joined, false, [joined[1]!]);
   move(80, 0);
   expectWinner(null);
   expect(GestureStateManager.fail).toHaveBeenCalledTimes(2);
 });
 
+it('turns down fingers that all land at once, whatever the last touch came to', () => {
+  // What is left of a touch that was taken, or turned down, is never
+  // undecided, so the next touch cannot be told by that alone.
+  down();
+  move(20, 2);
+  expectWinner(PAGER);
+  dispatch('onTouchesUp', [point(20, 2)]);
+  jest.clearAllMocks();
+
+  // Both fingers are new, so both are in changedTouches.
+  dispatch('onTouchesDown', [point(0, 0), point(200, 200, 1)]);
+  expect(GestureStateManager.fail).toHaveBeenCalledWith(PAGER);
+  expect(GestureStateManager.fail).toHaveBeenCalledWith(PULL);
+  expect(onPagerReject).toHaveBeenCalledTimes(1);
+  move(40, 0);
+  expectWinner(null);
+});
+
 it('does not cancel an already selected axis when another finger joins', () => {
   down();
   move(20, 2);
-  dispatch('onTouchesDown', [point(20, 2), point(200, 200, 1)]);
+  // Only the new finger is in changedTouches, as Gesture Handler reports it.
+  const joined = [point(20, 2), point(200, 200, 1)];
+  dispatch('onTouchesDown', joined, false, [joined[1]!]);
   expectWinner(PAGER);
   expect(GestureStateManager.fail).toHaveBeenCalledTimes(1);
 });
@@ -251,6 +293,107 @@ it('rechecks pull eligibility before allowing downward activation', () => {
   move(3, 12);
   expectWinner(null);
   expect(GestureStateManager.fail).toHaveBeenCalledTimes(2);
+});
+
+it('asks before activating with the travel down, then sideways, and where the touch started', () => {
+  down();
+  move(-18, 3);
+  expect(canPage).toHaveBeenCalledTimes(1);
+  expect(canPage).toHaveBeenCalledWith(3, -18, 100);
+  expect(canPull).not.toHaveBeenCalled();
+  expectWinner(PAGER);
+
+  down();
+  move(3, 12);
+  expect(canPull).toHaveBeenCalledTimes(1);
+  expect(canPull).toHaveBeenCalledWith(12, 3, 100);
+  expect(canPage).toHaveBeenCalledTimes(1);
+});
+
+it('turns down a sideways swipe its recognizer refuses, for good', () => {
+  canPage.mockReturnValue(false);
+  down();
+  move(18, 3);
+  expectWinner(null);
+  expect(GestureStateManager.fail).toHaveBeenCalledWith(PAGER);
+  expect(onPagerReject).toHaveBeenCalledTimes(1);
+  // The direction is locked, so it is not asked again as the swipe goes on.
+  canPage.mockReturnValue(true);
+  move(60, 3);
+  expect(canPage).toHaveBeenCalledTimes(1);
+  expectWinner(null);
+});
+
+it('reports every touch it turns down before it became a pan', () => {
+  // A tap.
+  down();
+  dispatch('onTouchesUp', [point(0, 0)]);
+  expect(onPagerReject).toHaveBeenCalledTimes(1);
+  // A scroll.
+  down();
+  move(0, -12);
+  expect(onPagerReject).toHaveBeenCalledTimes(2);
+  // A second finger before the direction is known.
+  down();
+  const joined = [point(0, 0), point(200, 200, 1)];
+  dispatch('onTouchesDown', joined, false, [joined[1]!]);
+  expect(onPagerReject).toHaveBeenCalledTimes(3);
+  // A move without the finger the touch started with.
+  down();
+  dispatch('onTouchesMove', [point(30, 0, 1)]);
+  expect(onPagerReject).toHaveBeenCalledTimes(4);
+  // A touch the system cancels.
+  down();
+  dispatch('onTouchesCancel', [point(0, 0)]);
+  expect(onPagerReject).toHaveBeenCalledTimes(5);
+  expectWinner(null);
+});
+
+it('reports nothing for a touch it takes, until that touch is cancelled', () => {
+  down();
+  move(20, 2);
+  move(60, 2);
+  dispatch('onTouchesUp', [point(60, 2)]);
+  expectWinner(PAGER);
+  expect(onPagerReject).not.toHaveBeenCalled();
+
+  down();
+  move(20, 2);
+  dispatch('onTouchesCancel', [point(20, 2)]);
+  expect(onPagerReject).toHaveBeenCalledTimes(1);
+});
+
+it('lets a recognizer give a touch up early, ahead of the shared rule', () => {
+  yieldEarly.mockImplementation((_dx, dy) => Math.abs(dy) >= 4);
+  down();
+  move(1, 3);
+  expect(yieldEarly).toHaveBeenLastCalledWith(1, 3, 100);
+  expect(GestureStateManager.fail).not.toHaveBeenCalled();
+
+  // Short of the 10 points the shared rule waits for.
+  move(-2, 4);
+  expect(yieldEarly).toHaveBeenLastCalledWith(-2, 4, 100);
+  expect(GestureStateManager.fail).toHaveBeenCalledTimes(1);
+  expect(GestureStateManager.fail).toHaveBeenCalledWith(PAGER);
+  expect(onPagerReject).toHaveBeenCalledTimes(1);
+
+  // The touch is settled for that recognizer: it is not asked again, and a
+  // later sideways move is not a swipe. The other one still judges for itself.
+  move(40, 4);
+  expect(yieldEarly).toHaveBeenCalledTimes(2);
+  expect(canPage).not.toHaveBeenCalled();
+  expectWinner(null);
+  expect(GestureStateManager.fail).toHaveBeenLastCalledWith(PULL);
+});
+
+it('only asks about giving a touch up while it is undecided', () => {
+  down();
+  move(6, 1);
+  move(20, 2);
+  expectWinner(PAGER);
+  expect(yieldEarly).toHaveBeenCalledTimes(2);
+  move(60, 30);
+  expect(yieldEarly).toHaveBeenCalledTimes(2);
 });
 
 it('honors a configured ratio and keeps the decision across a React render', () => {

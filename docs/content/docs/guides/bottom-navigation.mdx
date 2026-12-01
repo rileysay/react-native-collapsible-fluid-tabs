@@ -1,0 +1,275 @@
+---
+title: Bottom navigation
+description: Use the container as an app's main tabs, with the bar at the bottom.
+---
+
+A container can be the main tabs of an app. Set `tabBarPosition="bottom"` and the tab bar is drawn once over the bottom edge, instead of under the header. The pager, the part of a container that slides sideways between its pages, works as before, and the bar can follow it.
+
+## Move the bar to the bottom
+
+```tsx title="MainTabs.tsx"
+import { Text } from 'react-native';
+import { Tabs } from 'react-native-collapsible-fluid-tabs/core';
+
+export function MainTabs() {
+  return (
+    <Tabs.Container
+      tabBarPosition="bottom"
+      containerStyle={{ flex: 1, backgroundColor: '#fff' }}
+    >
+      <Tabs.Tab name="home" label="Home">
+        <Tabs.ScrollView contentContainerStyle={{ padding: 24 }}>
+          <Text>Home</Text>
+        </Tabs.ScrollView>
+      </Tabs.Tab>
+      <Tabs.Tab name="search" label="Search">
+        <Tabs.ScrollView contentContainerStyle={{ padding: 24 }}>
+          <Text>Search</Text>
+        </Tabs.ScrollView>
+      </Tabs.Tab>
+      <Tabs.Tab name="profile" label="Profile">
+        <Tabs.ScrollView contentContainerStyle={{ padding: 24 }}>
+          <Text>Profile</Text>
+        </Tabs.ScrollView>
+      </Tabs.Tab>
+    </Tabs.Container>
+  );
+}
+```
+
+With no `renderTabBar`, the default pill bar is drawn at the bottom. It sits above the bottom safe-area inset, the strip at the bottom of the screen that the system keeps for the home indicator or its navigation buttons. The bar's background fills that strip.
+
+Four things change when the bar is at the bottom:
+
+- Nothing is kept for it at the top. Lists start right under the header, or under the status bar when there is none.
+- It stays where it is while a header collapses.
+- Every list leaves room below its content, so its last item scrolls clear of the bar. You pass the lists nothing.
+- A swipe between pages cannot start in the strip kept for the bar. See [what tabBarHeight means here](#what-tabbarheight-means-here).
+
+`tabBarPosition="top"` is the default and behaves as it always has.
+
+Pressing a tab slides the pages to it, at the bottom as at the top. To jump to the pressed tab instead, as app tab bars do, see [jump instead of sliding](#jump-instead-of-sliding).
+
+## Draw your own bar
+
+`renderTabBar` works as it does at the top. This screen draws a plain bar with a marker that follows the pages as they slide:
+
+```tsx title="MainTabs.tsx"
+import { useRef, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Pressable } from 'react-native-gesture-handler';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
+import {
+  Tabs,
+  type TabBarRenderProps,
+  type TabsRef,
+} from 'react-native-collapsible-fluid-tabs/core';
+
+const BAR_HEIGHT = 56;
+
+type BottomBarProps = TabBarRenderProps & {
+  /** The selected page, as reported by onIndexChange. */
+  selected: number;
+  /** Shows a page at once, without sliding to it. */
+  onJump: (index: number) => void;
+};
+
+function BottomBar({
+  tabs,
+  pagerOffset,
+  tabBarHeight,
+  bottomInset,
+  onTabPress,
+  selected,
+  onJump,
+}: BottomBarProps) {
+  const rowWidth = useSharedValue(0);
+  const count = tabs.length;
+
+  // pagerOffset is the page showing, as a fraction while the pages slide:
+  // 0.5 is halfway from the first page to the second.
+  const markerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: (pagerOffset.value * rowWidth.value) / count }],
+  }));
+
+  const press = (index: number) => {
+    // A neighbor slides in, and the selected tab scrolls back to its top.
+    // A tab further away is shown at once, so the pages between do not fly past.
+    if (Math.abs(index - selected) > 1) onJump(index);
+    else onTabPress(index);
+  };
+
+  return (
+    <View
+      style={[
+        styles.bar,
+        // The buttons sit above the inset. The background runs down behind it.
+        { height: tabBarHeight + bottomInset, paddingBottom: bottomInset },
+      ]}
+    >
+      <View
+        accessibilityRole="tablist"
+        style={styles.row}
+        onLayout={(event) => {
+          rowWidth.value = event.nativeEvent.layout.width;
+        }}
+      >
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.marker, { width: `${100 / count}%` }, markerStyle]}
+        />
+        {tabs.map((tab, index) => (
+          <Pressable
+            key={tab.name}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: index === selected }}
+            onPress={() => press(index)}
+            style={styles.item}
+          >
+            <Text style={index === selected ? styles.selected : styles.label}>
+              {tab.label ?? tab.name}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function Page({ title }: { title: string }) {
+  return (
+    <Tabs.ScrollView contentContainerStyle={{ padding: 24 }}>
+      <Text style={{ fontSize: 28, fontWeight: '600' }}>{title}</Text>
+    </Tabs.ScrollView>
+  );
+}
+
+export function MainTabs() {
+  const pager = useRef<TabsRef>(null);
+  const [index, setIndex] = useState(0);
+
+  return (
+    <Tabs.Container
+      ref={pager}
+      tabBarPosition="bottom"
+      tabBarHeight={BAR_HEIGHT}
+      onIndexChange={setIndex}
+      renderTabBar={(props) => (
+        <BottomBar
+          {...props}
+          selected={index}
+          onJump={(next) => pager.current?.setIndex(next, false)}
+        />
+      )}
+      containerStyle={{ flex: 1, backgroundColor: '#fff' }}
+    >
+      <Tabs.Tab name="home" label="Home">
+        <Page title="Home" />
+      </Tabs.Tab>
+      <Tabs.Tab name="search" label="Search">
+        <Page title="Search" />
+      </Tabs.Tab>
+      <Tabs.Tab name="inbox" label="Inbox">
+        <Page title="Inbox" />
+      </Tabs.Tab>
+      <Tabs.Tab name="profile" label="Profile">
+        <Page title="Profile" />
+      </Tabs.Tab>
+    </Tabs.Container>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: {
+    backgroundColor: '#fff',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: '#ddd',
+  },
+  row: { flex: 1, flexDirection: 'row' },
+  marker: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    height: 2,
+    backgroundColor: '#111',
+  },
+  item: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  label: { color: '#777' },
+  selected: { color: '#111', fontWeight: '600' },
+});
+```
+
+The buttons are Gesture Handler's `Pressable`, so taps and the pager's swipes go through one system.
+
+## What the bar is given
+
+The container renders the bar in a slot that it pins to the bottom edge. The slot is as wide as the container and as tall as what you render. Touches on a part of the slot that the bar does not cover, such as beside a narrower bar, go through to the page underneath. So a bar at the bottom does not position itself, which a [custom bar at the top](/docs/guides/tab-bars#build-a-custom-bar) must.
+
+The bar receives the same [TabBarRenderProps](/docs/api/tab-bar-values) as a bar at the top. These matter most at the bottom:
+
+- `pagerOffset`: where the pager is, in pages. It is a Reanimated shared value, so read it in `useAnimatedStyle` and the bar moves with the swipe without a React render.
+- `activeIndex`: the page the pager is on, or on its way to. It changes as soon as a swipe or tap picks a page.
+- `tabs` and `onTabPress`: the pages, and the container's own way to go to one.
+- `tabBarPosition`: `'top'` or `'bottom'`, for a bar that is used in both places.
+- `bottomInset`: the device's bottom safe-area inset. Pad the bar by it, as above, or float the bar that far above the edge.
+
+`tabBarHeight` in these props is the value you passed to the container.
+
+## What tabBarHeight means here
+
+At the top, `tabBarHeight` is the height kept for the bar under the header. At the bottom it is the room every list leaves below its content for the bar, on top of the bottom safe-area inset. A list's footer is the inset, plus `tabBarHeight`, plus the 16 points every list leaves under its content.
+
+Choose it from how the bar is drawn:
+
+| Bar | `tabBarHeight` | Bar style |
+| --- | --- | --- |
+| Edge to edge | Its height above the inset | `height: tabBarHeight + bottomInset` and `paddingBottom: bottomInset` |
+| Floating | Its height, plus the gap under it | Its own height, and `marginBottom: bottomInset + gap` |
+
+For a bar 56 points tall that floats 12 points above the inset, pass `tabBarHeight={68}` and give the bar `marginBottom: bottomInset + 12`.
+
+The same number sets where a swipe between pages cannot start: the strip `tabBarHeight` plus the bottom inset tall, up from the bottom edge. With a floating bar that strip also covers the space beside the bar and the gap under it.
+
+A negative or non-finite `tabBarHeight` leaves no room. To hide the bar, return `null` from `renderTabBar` and pass `tabBarHeight={0}`.
+
+## Without a header
+
+Leave out `renderHeader` and `renderPinnedHeader`, as both examples do. Nothing is drawn at the top then. The container still reserves the top safe-area inset, so every list starts below the status bar. Pass `topInset={0}` when each page handles that area itself.
+
+A header still works with the bar at the bottom. It collapses as the lists scroll, and the bar stays put.
+
+A page does not have to hold one of the library's scrollables. Plain content works, but only the library's scrollables leave room for the bar by themselves, so pad plain content at the bottom yourself or wrap it in `Tabs.ScrollView`.
+
+A page can hold another container instead of a list. See [nested pagers](/docs/guides/nested-pagers).
+
+## Jump instead of sliding
+
+`onTabPress` slides to the page it is given, through every page between. From the first of four tabs to the last, the two pages between slide past. For main tabs that is rarely wanted.
+
+Pass `animateTabPress={false}` and every tab press jumps straight to its page. A tab bar that follows `pagerOffset`, as the default one does, jumps with it. Swipes between pages still slide, and pressing the selected tab still scrolls it back to its top:
+
+```tsx
+<Tabs.Container tabBarPosition="bottom" animateTabPress={false}>
+  {/* Your Tabs.Tab pages */}
+</Tabs.Container>
+```
+
+To decide press by press, use `setIndex` on the [imperative ref](/docs/api/ref). It takes a second argument; pass `false` and the page is shown at once:
+
+- `pager.current?.setIndex(index, false)` jumps, with no slide.
+- `onTabPress(index)` slides, or jumps with `animateTabPress={false}`, and scrolls the selected tab back to its top when it is pressed again.
+
+The bar in [draw your own bar](#draw-your-own-bar) uses the first for a tab more than one page away and the second for the rest, so a neighbor slides in and a far tab appears at once. Both report through `onIndexChange`.
+
+## When a navigator fits better
+
+This is a pager with a bar. It is not a navigator. Use the tabs of a navigation library, such as React Navigation or Expo Router, when:
+
+- **Each tab needs its own link.** The container has one index and knows nothing of routes. You can map a route to `index` and back yourself, but a navigator also keeps a history and a stack of screens per tab.
+- **You want the platform's own tab bar.** Its look, its accessibility behavior, and whatever the system adds to it later come with a native bar. Here the bar is a view you draw.
+- **Tabs should not all stay mounted.** Pages here mount at the start, or on first visit with [`lazy`](/docs/guides/lazy-loading), and then stay mounted.
+
+Use the container when the pages should slide under the finger, when the bar should follow that slide, or when one of the pages holds [another container](/docs/guides/nested-pagers) that should share swipes with it.

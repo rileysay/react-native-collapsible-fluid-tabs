@@ -10,11 +10,11 @@
       "environment": "development",
       "corepack": true,
       "android": {
-        "image": "sdk-57",
+        "image": "sdk-58",
         "buildType": "apk"
       },
       "ios": {
-        "image": "sdk-57",
+        "image": "sdk-58",
         "simulator": false
       }
     }
