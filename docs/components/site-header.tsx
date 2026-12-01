@@ -12,7 +12,7 @@ export function SiteHeader() {
         <nav className="header-links" aria-label="Main navigation">
           <Link href="/docs">Documentation</Link>
           <Link href="/examples">Examples</Link>
-          <a href={site.github} target="_blank" rel="noreferrer"><span className="brand-asset github-logo" aria-hidden="true" />GitHub <ArrowUpRight size={14} aria-hidden="true" /></a>
+          <a href={site.github} target="_blank" rel="noreferrer" aria-label="GitHub"><span className="brand-asset github-logo" aria-hidden="true" /><span className="header-link-label">GitHub</span> <ArrowUpRight size={14} aria-hidden="true" /></a>
         </nav>
         <HeaderActions />
       </div>
