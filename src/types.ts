@@ -66,7 +66,10 @@ export interface TabBarRenderProps {
   minHeaderHeight: number;
   /** Chrome behavior while the list is pulled below its start. */
   pullDownBehavior: PullDownBehavior;
-  /** Select a page, or scroll the selected page to its top when enabled. */
+  /**
+   * Select a page, sliding to it or, with `animateTabPress={false}`, jumping
+   * to it. Pressing the selected page scrolls it to its top when enabled.
+   */
   onTabPress: (index: number) => void;
 }
 

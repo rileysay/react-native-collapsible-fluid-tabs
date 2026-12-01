@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "packageName": "react-native-collapsible-fluid-tabs",
   "sourceHashes": {
-    "src/types.ts": "9725d4d9bf7db3b17c6cc58402cdf5796f0aea13d94123dcc7692b1e7970d518",
+    "src/types.ts": "f92d2d8915389dfa461fd9201d27284b0de1474b6d470dffb3fea0ffba9504a3",
     "src/hooks.ts": "b2f473166d06de3b8e457f62a269ecedf9589ee243b3d25ce6a95c5b016441f4",
     "src/components/DefaultTabBar.tsx": "474b9c6cd905d3d70cffaaba6bc5c69bd7278cb35241c264e8b2a6c8a0cc18a8"
   },
@@ -182,7 +182,7 @@
           "name": "onTabPress",
           "optional": false,
           "type": "(index: number) => void",
-          "description": "Select a page, or scroll the selected page to its top when enabled.",
+          "description": "Select a page, sliding to it or, with `animateTabPress={false}`, jumping\nto it. Pressing the selected page scrolls it to its top when enabled.",
           "deprecated": null
         }
       ]
@@ -810,7 +810,7 @@
           "name": "onTabPress",
           "optional": false,
           "type": "(index: number) => void",
-          "description": "Select a page, or scroll the selected page to its top when enabled.",
+          "description": "Select a page, sliding to it or, with `animateTabPress={false}`, jumping\nto it. Pressing the selected page scrolls it to its top when enabled.",
           "deprecated": null
         },
         {

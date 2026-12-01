@@ -55,7 +55,7 @@ See [bottom navigation](/docs/guides/bottom-navigation) for a complete screen wi
 
 - `tabs`: the page configurations.
 - `activeIndex` and `pagerOffset`: live selection and swipe progress.
-- `onTabPress`: the container's navigation callback.
+- `onTabPress`: the container's navigation callback. It slides to the page, or jumps there when the container has `animateTabPress={false}`.
 - `perPageScrollY` and `headerHeight`: values for coordinated collapse motion.
 - `minHeaderHeight`: the effective retained header height, clamped to the measured header.
 - `tabBarPosition`: `'top'` or `'bottom'`, where the container draws the bar.
