@@ -30,6 +30,9 @@
   "files": [
     "src",
     "lib",
+    "ios",
+    "*.podspec",
+    "!ios/build",
     "!**/__tests__",
     "!**/__fixtures__",
     "!**/__mocks__",
@@ -157,6 +160,21 @@
         }
       ]
     ]
+  },
+  "codegenConfig": {
+    "name": "CollapsibleFluidTabsSpec",
+    "type": "components",
+    "jsSrcsDir": "src/specs",
+    "ios": {
+      "components": {
+        "CollapsibleFluidTabsHost": {
+          "className": "CFTHostComponentView"
+        },
+        "CollapsibleFluidTabsPage": {
+          "className": "CFTPageComponentView"
+        }
+      }
+    }
   },
   "prettier": {
     "quoteProps": "consistent",

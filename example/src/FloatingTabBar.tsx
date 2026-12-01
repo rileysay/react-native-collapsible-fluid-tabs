@@ -16,6 +16,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import type {
   TabBarRenderProps,
@@ -27,14 +28,23 @@ import { colors } from './components';
 const BAR_HEIGHT = 64;
 const BAR_PADDING = 6;
 const ICON_SIZE = 22;
-// How far the bar floats above the bottom safe-area inset.
-const FLOAT_GAP = 12;
+/**
+ * How far the bar sits from the bottom safe-area inset: 8 points into it, in
+ * the room the home indicator leaves, but never closer than 16 points to the
+ * bottom of the screen, which matters on phones with no inset.
+ */
+function floatOffset(safeAreaBottom: number) {
+  return Math.max(safeAreaBottom - 8, 16) - safeAreaBottom;
+}
 
 /**
  * The room a container keeps for this bar, on top of the bottom safe-area
  * inset. Passed as `tabBarHeight`, it lets every list scroll clear of the bar.
  */
-export const FLOATING_TAB_BAR_HEIGHT = BAR_HEIGHT + FLOAT_GAP;
+export function useFloatingTabBarHeight() {
+  const { bottom } = useSafeAreaInsets();
+  return BAR_HEIGHT + floatOffset(bottom);
+}
 
 // The container's own gesture detector is above the bar on iOS and Android,
 // and a tab's tap joins it. On the web there is none, so each tab has its own.
@@ -128,7 +138,7 @@ function FloatingTab({
 /**
  * A floating pill of tabs for the bottom of the screen. Hand it to a container
  * drawn with `tabBarPosition="bottom"` through `renderTabBar`, and give the
- * container `tabBarHeight={FLOATING_TAB_BAR_HEIGHT}`. Each tab shows the icon,
+ * container `tabBarHeight={useFloatingTabBarHeight()}`. Each tab shows the icon,
  * label and badge its `Tabs.Tab` was declared with.
  */
 export function FloatingTabBar({
@@ -140,6 +150,9 @@ export function FloatingTabBar({
 }: TabBarRenderProps) {
   const count = tabs.length;
   const rowWidth = useSharedValue(0);
+  // bottomInset can include bars of outer containers; the offset follows the
+  // safe area alone.
+  const { bottom: safeAreaBottom } = useSafeAreaInsets();
 
   // The tab shown as selected. It changes as soon as a swipe or a press picks
   // a page, before the page has arrived.
@@ -161,7 +174,10 @@ export function FloatingTabBar({
   return (
     <View
       pointerEvents="box-none"
-      style={[s.dock, { paddingBottom: bottomInset + FLOAT_GAP }]}
+      style={[
+        s.dock,
+        { paddingBottom: bottomInset + floatOffset(safeAreaBottom) },
+      ]}
     >
       <View style={s.bar}>
         <View
@@ -210,7 +226,7 @@ const s = StyleSheet.create({
   highlight: {
     flex: 1,
     borderRadius: BAR_HEIGHT / 2,
-    backgroundColor: colors.lime,
+    backgroundColor: colors.selected,
   },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
   label: {

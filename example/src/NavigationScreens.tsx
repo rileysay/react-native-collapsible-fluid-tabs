@@ -39,12 +39,14 @@ import {
   type Message,
   type Photo,
 } from './demo';
-import { FLOATING_TAB_BAR_HEIGHT, FloatingTabBar } from './FloatingTabBar';
+import { FloatingTabBar, useFloatingTabBarHeight } from './FloatingTabBar';
+import { NATIVE_HEADER_SCROLL } from './nativeHeaderScroll';
 import {
   PhotoTile,
   ProfileHeader,
   renderPost,
   renderReply,
+  useProfileState,
 } from './ProfileScreens';
 
 const renderTabBar = (props: TabBarRenderProps) => (
@@ -120,7 +122,6 @@ function Albums() {
   );
 }
 
-const renderProfileHeader = () => <ProfileHeader variant="x" />;
 const renderTile = ({ item }: { item: Photo }) => <PhotoTile item={item} />;
 
 // A swipe back that starts this close to the left edge of the screen goes to
@@ -146,13 +147,20 @@ function Profile({ screenLeft }: { screenLeft: SharedValue<number> }) {
     },
     [screenLeft]
   );
+  // Kept here, above the container, so every copy of the header agrees.
+  const profile = useProfileState();
+  const renderHeader = useCallback(
+    () => <ProfileHeader variant="x" state={profile} />,
+    [profile]
+  );
   return (
     <Tabs.Container
+      nativeHeaderScroll={NATIVE_HEADER_SCROLL}
       // The bar above the pages already keeps clear of the status bar.
       topInset={0}
       canSwipe={awayFromLeftEdge}
       swipeEdgeMargin={SWIPE_EDGE_MARGIN}
-      renderHeader={renderProfileHeader}
+      renderHeader={renderHeader}
       estimatedHeaderHeight={355}
       containerStyle={s.container}
     >
@@ -196,6 +204,7 @@ export function NavigationScreen({
   onBack: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const floatingTabBarHeight = useFloatingTabBarHeight();
   const [index, setIndex] = useState(0);
   const title = ['Home', 'Inbox', nested ? 'Profile' : 'Library'][index];
   // Where the screen's left edge is in the window, for the profile's edge
@@ -223,7 +232,7 @@ export function NavigationScreen({
         // The bar above the container already keeps clear of the status bar.
         topInset={0}
         tabBarPosition="bottom"
-        tabBarHeight={FLOATING_TAB_BAR_HEIGHT}
+        tabBarHeight={floatingTabBarHeight}
         renderTabBar={renderTabBar}
         // Matches the profile's, so its edge swipes can start at the edge.
         swipeEdgeMargin={nested ? SWIPE_EDGE_MARGIN : undefined}

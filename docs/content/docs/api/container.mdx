@@ -204,6 +204,28 @@ boolean
 
 Allow vertical dragging on the collapsible header and tab bar. Defaults to true.
 
+## nativeHeaderScroll
+
+Optional
+
+```ts
+boolean
+```
+
+iOS only. Draws the header and tab bar once, above the pages, and lets a
+drag that starts on them, including on a button in them, scroll the
+active list with the system's own scrolling: it flings, bounces and pulls
+to refresh as a drag on the list does. A sideways swipe still goes to the
+pager first. Defaults to false.
+
+It needs the library's native views in the app's build: a development or
+store build made with version 2.0.0 or later of this library, with pods
+installed, not Expo Go. A build made with 1.x has none. Without them, iOS
+draws the header inside each list as usual, one copy per tab, and warns
+once in development. Android and web draw it once already and ignore
+this prop. Changing it resets the pager and its pages, as changing the
+tabs does.
+
 ## swipeActivationDistance
 
 Optional

@@ -86,7 +86,11 @@ import {
   InitialLayoutReadyContext,
   useInitialLayout,
 } from './InitialLayout';
-import { isNativeHeaderScrollEnabled, SingleHeaderHost } from './SingleHeader';
+import {
+  canUseNativeHeaderScroll,
+  SingleHeaderHost,
+  warnIfNativeHeaderViewsMissing,
+} from './SingleHeader';
 import { useCustomPullGesture } from './useCustomPullGesture';
 import { useDirectionalPan } from './useDirectionalPan';
 import { useHeaderScroll, type HeaderScroll } from './useHeaderScroll';
@@ -99,10 +103,14 @@ import {
 } from '../utils/scrollMetrics';
 
 const DEFAULT_TAB_BAR_HEIGHT = 56;
+// Whether a container asks for the single native header on iOS (see
+// ContainerProps.nativeHeaderScroll).
+const DEFAULT_NATIVE_HEADER_SCROLL = false;
 
 // Native pager/pull handlers attach above the page row. iOS chrome lives in
-// each scroll view; Android keeps the sibling overlays. Tab taps use virtual
-// detectors under that root; lists host Native gestures on their scrollers.
+// each scroll view, or once in the native host with nativeHeaderScroll;
+// Android keeps the sibling overlays. Tab taps use virtual detectors under
+// that root; lists host Native gestures on their scrollers.
 // Web attaches the pager to the stationary viewport and leaves list scrollers
 // without a Native detector so their pointer drags can reach the pager.
 const IS_WEB = Platform.OS === 'web';
@@ -250,16 +258,31 @@ function createMountedTabs(
 
 /** Coordinates named tab pages, a collapsing header, and an optional pinned header. */
 export const Container = forwardRef<TabsRef, ContainerProps>(
-  function ContainerInner(props, ref) {
+  function ContainerInner(
+    { nativeHeaderScroll = DEFAULT_NATIVE_HEADER_SCROLL, ...props },
+    ref
+  ) {
     const tabs = useMemo(() => extractTabs(props.children), [props.children]);
+    // Off iOS, or without the native views in the app, the header is drawn
+    // as it always has been.
+    const singleHeader = nativeHeaderScroll && canUseNativeHeaderScroll();
+    useEffect(() => {
+      if (nativeHeaderScroll) warnIfNativeHeaderViewsMissing();
+    }, [nativeHeaderScroll]);
     // Per-tab state below is built with hook loops keyed on tab count. Remount
     // the implementation whenever tab identity or order changes so React never
     // sees a different number of hooks, and offsets/refs cannot migrate to a
     // different tab after reordering or replacing tabs at the same count.
+    // Moving the header into or out of the native host remounts it as well,
+    // so nothing set up for the other arrangement carries over.
     return (
       <ContainerImpl
-        key={JSON.stringify(tabs.map((tab) => tab.key))}
+        key={
+          (singleHeader ? 'native-header:' : '') +
+          JSON.stringify(tabs.map((tab) => tab.key))
+        }
         {...props}
+        nativeHeaderScroll={singleHeader}
         tabs={tabs}
         containerRef={ref}
       />
@@ -269,9 +292,15 @@ export const Container = forwardRef<TabsRef, ContainerProps>(
 // The name React shows for it, in the component tree and in warnings.
 Container.displayName = 'Container';
 
-interface ContainerImplProps extends ContainerProps {
+interface ContainerImplProps extends Omit<
+  ContainerProps,
+  'nativeHeaderScroll'
+> {
   tabs: ExtractedTab[];
   containerRef: Ref<TabsRef>;
+  /** Whether the header is drawn once, in the native host: asked for, on
+   * iOS, with the native views in the app. */
+  nativeHeaderScroll: boolean;
 }
 
 function useMountedTabs({
@@ -871,6 +900,7 @@ function usePagerGestures({
   takesSwipe,
   takesSwipeWithin,
   ancestorPans,
+  nativeHeaderScroll,
 }: {
   swipeEnabled: boolean;
   swipeActivationDistance: number;
@@ -915,6 +945,7 @@ function usePagerGestures({
   takesSwipe: TakesSwipe;
   takesSwipeWithin: TakesSwipe;
   ancestorPans: PagerPan[];
+  nativeHeaderScroll: boolean;
 }) {
   const directionConfig = useMemo(
     () => ({
@@ -1512,12 +1543,31 @@ function usePagerGestures({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tabCount]
   );
+  // With nativeHeaderScroll, the native host takes the active list's pan onto
+  // itself, and Gesture Handler then looks that pan up by the Native gesture
+  // on the host, not the list's. So the host's gesture is set up as the
+  // lists' are, and kept the same way.
+  const nativeHostGesture = useNativeGesture(nativeListConfig);
+  const hostNativeGesture = useMemo(
+    () => nativeHostGesture,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  // The pull goes alongside a list's pan, wherever that pan is looked up.
+  const pullAlongside = useMemo(
+    () =>
+      nativeHeaderScroll
+        ? [...listNativeGestures, hostNativeGesture]
+        : listNativeGestures,
+    [nativeHeaderScroll, listNativeGestures, hostNativeGesture]
+  );
 
   const customPullPan = useCustomPullGesture({
     nativeHeaderPull: Platform.OS === 'ios' && pullDownBehavior === 'stretch',
     directionConfig,
     headerScroll,
-    // Native chrome is a descendant of its UIScrollView.
+    // On iOS a drag on the chrome is already the list's own: the chrome is in
+    // its scroll view, or the native host hands the drag to it.
     headerScrollEnabled: headerScrollEnabled && Platform.OS !== 'ios',
     containsHeaderTouch,
     usesCustomPullSV,
@@ -1530,7 +1580,7 @@ function usePagerGestures({
     refreshingHold,
     refreshStates,
     pinnedTotal,
-    nativeListGestures: listNativeGestures,
+    nativeListGestures: pullAlongside,
     cancelScrollToTop,
     triggerActiveRefresh,
   });
@@ -1553,6 +1603,7 @@ function usePagerGestures({
 
   return {
     listNativeGestures,
+    hostNativeGesture,
     pagerPanGesture,
     // Web content gets a mouse-only vertical pan; touch keeps browser pan-y.
     // Chrome has its own vertical gesture instance, attached separately.
@@ -1607,6 +1658,7 @@ interface ContainerContentProps {
   pagerStyle: any;
   pagerTranslateX: SharedValue<number>;
   nativePaging: SharedValue<boolean>;
+  nativeHeaderScroll: boolean;
   lazy: boolean;
   mountedTabIndices: Set<number>;
 }
@@ -1652,6 +1704,7 @@ function ContainerContentBase({
   pagerStyle,
   pagerTranslateX,
   nativePaging,
+  nativeHeaderScroll,
   lazy,
   mountedTabIndices,
 }: ContainerContentProps) {
@@ -1696,8 +1749,9 @@ function ContainerContentBase({
     <DefaultTabBar {...tabBarProps} />
   );
   // At the top the bar is part of the chrome that collapses, which iOS draws
-  // in every page's own scroll view. At the bottom it is drawn once, over the
-  // bottom edge of the pages, and is no part of that.
+  // in every page's own scroll view, or once in the native host with
+  // nativeHeaderScroll. At the bottom it is drawn once, over the bottom edge
+  // of the pages, and is no part of that.
   const tabBarAtBottom = tabBarPosition === 'bottom';
 
   const chrome = (
@@ -1812,9 +1866,8 @@ function ContainerContentBase({
     </Animated.View>
   );
 
-  // A registered native host keeps a single chrome above the pager. Without
-  // one, iOS hosts the chrome inside each page's native scroll view.
-  const nativeHeaderScroll = isNativeHeaderScrollEnabled();
+  // With nativeHeaderScroll the native host keeps a single chrome above the
+  // pager. Without it, iOS hosts the chrome inside each page's scroll view.
   // The chrome element is created on every render, so this value is as well.
   const nativeChrome = { chrome, width: layoutWidth, pagerTranslateX };
   const pagerHost = (
@@ -1828,7 +1881,11 @@ function ContainerContentBase({
   return (
     <InitialLayoutContext.Provider value={initialLayoutSpacers}>
       <InitialLayoutReadyContext.Provider value={initialLayoutReady}>
+        {/* Each child of the host is a view of the container's own. The
+            host's gesture would bind to a Gesture Handler button instead, if
+            one were the host's first view. */}
         <SingleHeaderHost
+          enabled={nativeHeaderScroll}
           activeIndex={activeIndex}
           paging={nativePaging}
           ref={webScrollRef}
@@ -1847,6 +1904,27 @@ function ContainerContentBase({
             onContainerLayout(width, height);
             recordViewport(width, height);
           }}
+          // A bottom bar is no part of the header, so it is kept out of the
+          // native host, where a drag on it would scroll the active list.
+          outsideHost={
+            tabBarAtBottom ? (
+              <View
+                style={
+                  // Above the bars of the pagers this one sits in, which are
+                  // drawn over the bottom of its pages too.
+                  outerBottomBarsHeight > 0
+                    ? [
+                        styles.bottomTabBarSlot,
+                        { bottom: outerBottomBarsHeight },
+                      ]
+                    : styles.bottomTabBarSlot
+                }
+                pointerEvents="box-none"
+              >
+                {tabBarNode}
+              </View>
+            ) : null
+          }
         >
           {IS_WEB ? (
             <GestureDetector gesture={verticalGesture} touchAction="pan-x">
@@ -1864,20 +1942,6 @@ function ContainerContentBase({
           ) : (
             pagerHost
           )}
-          {tabBarAtBottom ? (
-            <View
-              style={
-                // Above the bars of the pagers this one sits in, which are
-                // drawn over the bottom of its pages too.
-                outerBottomBarsHeight > 0
-                  ? [styles.bottomTabBarSlot, { bottom: outerBottomBarsHeight }]
-                  : styles.bottomTabBarSlot
-              }
-              pointerEvents="box-none"
-            >
-              {tabBarNode}
-            </View>
-          ) : null}
         </SingleHeaderHost>
       </InitialLayoutReadyContext.Provider>
     </InitialLayoutContext.Provider>
@@ -2440,6 +2504,7 @@ function ContainerImpl(props: ContainerImplProps) {
     lazy = false,
     lazyPreloadDistance = 1,
     pullDownBehavior = 'static',
+    nativeHeaderScroll,
   } = props;
 
   const tabCount = tabs.length;
@@ -2738,52 +2803,58 @@ function ContainerImpl(props: ContainerImplProps) {
     [reportRefreshConfig]
   );
 
-  const { listNativeGestures, pagerGestures, pullPanGesture, pagerPanGesture } =
-    usePagerGestures({
-      swipeEnabled,
-      swipeActivationDistance,
-      swipeFailDistance,
-      swipeDirectionRatio,
-      headerScrollEnabled,
-      headerScroll,
-      pagerPanHitSlop,
-      swipeGestureTopInset,
-      topTabBarHeight,
-      headerHeight,
-      minHeaderHeight: effectiveMinHeaderHeight,
-      scrollToTopIndex,
-      scrollToTopOffset,
-      pullDownBehavior,
-      pinnedTotal,
-      spring,
-      tabCount,
-      activeIndex,
-      momentumActive,
-      grabCatch,
-      listRefs,
-      listMounted,
-      perPageScrollY,
-      isPanning,
-      nativePaging,
-      startX,
-      translateX,
-      pageWidth,
-      reduceMotionSV,
-      freezeLists,
-      cancelScrollToTop,
-      syncLists,
-      scrollY,
-      handleIndexChange,
-      usesCustomPullSV,
-      isPulling,
-      refreshingHold,
-      refreshStates,
-      triggerActiveRefresh,
-      sawTouch,
-      takesSwipe,
-      takesSwipeWithin,
-      ancestorPans,
-    });
+  const {
+    listNativeGestures,
+    hostNativeGesture,
+    pagerGestures,
+    pullPanGesture,
+    pagerPanGesture,
+  } = usePagerGestures({
+    swipeEnabled,
+    swipeActivationDistance,
+    swipeFailDistance,
+    swipeDirectionRatio,
+    headerScrollEnabled,
+    headerScroll,
+    pagerPanHitSlop,
+    swipeGestureTopInset,
+    topTabBarHeight,
+    headerHeight,
+    minHeaderHeight: effectiveMinHeaderHeight,
+    scrollToTopIndex,
+    scrollToTopOffset,
+    pullDownBehavior,
+    pinnedTotal,
+    spring,
+    tabCount,
+    activeIndex,
+    momentumActive,
+    grabCatch,
+    listRefs,
+    listMounted,
+    perPageScrollY,
+    isPanning,
+    nativePaging,
+    startX,
+    translateX,
+    pageWidth,
+    reduceMotionSV,
+    freezeLists,
+    cancelScrollToTop,
+    syncLists,
+    scrollY,
+    handleIndexChange,
+    usesCustomPullSV,
+    isPulling,
+    refreshingHold,
+    refreshStates,
+    triggerActiveRefresh,
+    sawTouch,
+    takesSwipe,
+    takesSwipeWithin,
+    ancestorPans,
+    nativeHeaderScroll,
+  });
   // This pager's pan ahead of those it sits in, for the pagers in its pages.
   const pagerPans = useMemo<PagerPan[]>(
     () => [
@@ -2870,6 +2941,7 @@ function ContainerImpl(props: ContainerImplProps) {
       scrollToTopOffset,
       scrollHandlers,
       listNativeGestures,
+      hostNativeGesture,
       pullPanGesture,
       pagerPanGesture,
       pagerPans,
@@ -2950,6 +3022,7 @@ function ContainerImpl(props: ContainerImplProps) {
       pagerStyle={pagerStyle}
       pagerTranslateX={translateX}
       nativePaging={nativePaging}
+      nativeHeaderScroll={nativeHeaderScroll}
       lazy={lazy}
       mountedTabIndices={mountedTabIndices}
     />

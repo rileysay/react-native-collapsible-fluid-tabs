@@ -25,7 +25,7 @@ import { useTrackedScrollRef } from './useTrackedScrollRef';
 import { useListScrollMetrics } from './useListScrollMetrics';
 import { useNativeChromeScrollComponent } from './NativeChrome';
 import {
-  isNativeHeaderScrollEnabled,
+  useSingleHeader,
   useSingleHeaderScrollComponent,
 } from './SingleHeader';
 
@@ -142,6 +142,9 @@ function TabsFlatListInner<T>(
     useNativeChromeScrollComponent(listProps.renderScrollComponent),
     nativeGesture
   );
+  // With the header in the native host, the list's detector is already
+  // inside renderScrollComponent, under the page that registers it.
+  const singleHeader = useSingleHeader();
   const AnimatedFlatList =
     Animated.FlatList as unknown as React.ComponentType<any>;
 
@@ -177,7 +180,7 @@ function TabsFlatListInner<T>(
     />
   );
 
-  if (USE_DIRECT_WEB_SCROLL || isNativeHeaderScrollEnabled()) return list;
+  if (USE_DIRECT_WEB_SCROLL || singleHeader) return list;
 
   return <ListDetector gesture={nativeGesture}>{list}</ListDetector>;
 }

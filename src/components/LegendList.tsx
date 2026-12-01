@@ -17,7 +17,7 @@ import { useTrackedScrollRef } from './useTrackedScrollRef';
 import { useListScrollMetrics } from './useListScrollMetrics';
 import { useNativeChromeScrollComponent } from './NativeChrome';
 import {
-  isNativeHeaderScrollEnabled,
+  useSingleHeader,
   useSingleHeaderScrollComponent,
 } from './SingleHeader';
 
@@ -174,6 +174,9 @@ export function LegendList<T>(props: TabsLegendListProps<T>) {
     ),
     nativeGesture
   );
+  // With the header in the native host, the list's detector is already
+  // inside renderScrollComponent, under the page that registers it.
+  const singleHeader = useSingleHeader();
   const Component = AnimatedLegendList as unknown as React.ComponentType<any>;
 
   const list = (
@@ -206,7 +209,7 @@ export function LegendList<T>(props: TabsLegendListProps<T>) {
     />
   );
 
-  if (USE_DIRECT_WEB_SCROLL || isNativeHeaderScrollEnabled()) return list;
+  if (USE_DIRECT_WEB_SCROLL || singleHeader) return list;
 
   return <ListDetector gesture={nativeGesture}>{list}</ListDetector>;
 }

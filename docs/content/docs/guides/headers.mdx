@@ -71,7 +71,7 @@ For overlays inside a tab, [useCollapsibleHeader](/docs/api/hooks) exposes `coll
 
 A vertical drag that starts on the header or the tab bar scrolls the active list. How it does so depends on the platform:
 
-- **iOS.** The header and tab bar are drawn inside each list's own scroll view, so a drag on them is a native scroll. It flings, bounces, and pulls to refresh as a drag on the list does. `headerScrollEnabled` has no effect there.
+- **iOS.** By default the header and tab bar are drawn inside each list's own scroll view, so a drag on them is a native scroll. It flings, bounces, and pulls to refresh as a drag on the list does. With [`nativeHeaderScroll`](#one-header-on-ios) they are drawn once, and a drag on them still scrolls the list natively. `headerScrollEnabled` has no effect there.
 - **Android and web.** The container moves the list itself, and respects the list's `scrollEnabled` setting. These movements stop at the list's top and bottom. Android's stretch pull can still start from the header or tab bar. The pinned header stays out of it. Set `headerScrollEnabled={false}` to turn this off. With reduced motion enabled, releasing a header drag does not start a momentum glide.
 
 See [pull to refresh](/docs/guides/pull-to-refresh#pulling-from-the-header) for pulls that start on the header.
@@ -111,5 +111,49 @@ export function ProfileWithButton({ onEdit }: { onEdit: () => void }) {
 ```
 
 With the automatic `swipeGestureTopInset`, a sideways swipe does not start on the header at all. Pass `0`, as here, to let one start on a header button too.
+
+## State inside the header
+
+On iOS the header is drawn inside each tab's list by default, one copy per tab. State kept inside the header component, such as a Follow button's `useState`, belongs to one copy only. Tap Follow on one tab and the other tabs still show Follow. During a swipe the two halves of the header can disagree.
+
+Keep that state above the container and pass it down, so every copy shows the same value:
+
+```tsx
+function Profile() {
+  const [following, setFollowing] = useState(false);
+  const renderHeader = useCallback(
+    () => (
+      <ProfileHeader
+        following={following}
+        onFollow={() => setFollowing((value) => !value)}
+      />
+    ),
+    [following]
+  );
+  return (
+    <Tabs.Container renderHeader={renderHeader}>
+      {/* Your Tabs.Tab pages */}
+    </Tabs.Container>
+  );
+}
+```
+
+A context or a store above the container works as well. This matters most for state that changes the header's height, such as a bio that opens: the container measures the header from whichever copy laid out last.
+
+## One header on iOS
+
+Set `nativeHeaderScroll` to draw the header and tab bar once, above the pages, on iOS too:
+
+```tsx
+<Tabs.Container nativeHeaderScroll renderHeader={renderHeader}>
+  {/* Your Tabs.Tab pages */}
+</Tabs.Container>
+```
+
+A drag that starts on the header, a button in it included, scrolls the active list with the system's own scrolling. It flings, bounces, and pulls to refresh as a drag on the list does. A sideways swipe still goes to the pager first, and a press is cancelled once the drag scrolls. A tab bar at the bottom is no part of the header, and a drag on it scrolls no list, as without the prop. With one header, state inside it is the same on every tab.
+
+It relies on native views that come with the library from version 2.0.0. Your app needs a development build or a store build made with version 2.0.0 or later, with pods installed. A build made with 1.x has no native views from the library, and Expo Go does not have them either. Without them the container keeps drawing the header inside each list, as above, and warns once in development that the app needs a new build. Android and web already draw the header once, and ignore the prop. It needs no patch to Gesture Handler or React Native.
+
+`nativeHeaderScroll` defaults to `false`. Changing it while the container is on screen resets the pager and its pages, as changing the tabs does.
 
 See [Tabs.Container](/docs/api/container) for the current prop definitions.

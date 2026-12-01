@@ -2,9 +2,7 @@ import React, {
   createContext,
   forwardRef,
   useContext,
-  useEffect,
   useMemo,
-  type ComponentType,
   type ReactNode,
 } from 'react';
 import { Platform, View, type ScrollView, type ViewProps } from 'react-native';
@@ -12,112 +10,81 @@ import {
   GestureDetector,
   type NativeGesture,
 } from 'react-native-gesture-handler';
-import Animated, {
-  useAnimatedProps,
-  type SharedValue,
-} from 'react-native-reanimated';
+import { useAnimatedProps, type SharedValue } from 'react-native-reanimated';
 
-import { useTabIndex } from '../context';
-
-export type NativeHeaderScrollHostProps = ViewProps & {
-  activePageIndex: number;
-  paging: boolean;
-};
-export type NativeHeaderScrollPageProps = ViewProps & { pageIndex: number };
+import { useTabIndex, useTabsContext } from '../context';
+import {
+  available,
+  Host,
+  Page,
+  type HeaderHostState,
+} from './nativeHeaderViews';
 
 /**
- * Native views that let header and tab bar drags drive the active list's own
- * UIKit scrolling. The host is the common ancestor of the header and pager;
- * each page wraps exactly one list's native scroll view.
+ * Whether a container that asks for `nativeHeaderScroll` gets it: only on
+ * iOS, and only in an app built with the library's native views.
  */
-export type NativeHeaderScrollViews = {
-  Host: ComponentType<NativeHeaderScrollHostProps>;
-  Page: ComponentType<NativeHeaderScrollPageProps>;
-};
-
-// The host's page index and paging flag arrive through animated props, so the
-// element itself is rendered without them.
-type HostElementProps = Partial<NativeHeaderScrollHostProps>;
-
-function createNativeViews({ Host, Page }: NativeHeaderScrollViews) {
-  return {
-    Host: Animated.createAnimatedComponent(
-      Host as ComponentType<HostElementProps>
-    ),
-    Page,
-  };
+export function canUseNativeHeaderScroll() {
+  return Platform.OS === 'ios' && available;
 }
 
-// The views as they were registered, and as they are rendered.
-let registeredViews: NativeHeaderScrollViews | null = null;
-let nativeViews: ReturnType<typeof createNativeViews> | null = null;
-// How many containers are on screen, for the warning below.
-let mountedHosts = 0;
+let warnedMissingViews = false;
 
 /**
- * iOS only. Opts every `Tabs.Container` into native header scrolling:
- * momentum, overscroll, bounce and pull-to-refresh behave the same whether a
- * drag starts on the list, header or tab bar.
- *
- * Without registration, iOS draws the header and tab bar inside each page's
- * own scroll view, so a drag that starts on them is a touch on that page's
- * list. Registered, one header and tab bar sit above the pager instead. The
- * views must come from a native host that relocates the active list's pan
- * recognizer, and react-native-gesture-handler must support externally hosted
- * scroll pans, which no published version of it does.
- *
- * Call once at startup, before any container renders. A container reads the
- * registration as it renders and is not told when it changes, so one already
- * on screen does not follow a later call, which warns in development. Other
- * platforms ignore this call.
- *
- * @experimental Outside semantic versioning: this may change or be removed in
- * any release.
+ * Says once, in development, that `nativeHeaderScroll` was asked for on iOS in
+ * an app built without the native views. The container then looks as it does
+ * without the prop, which would otherwise give no hint why.
  */
-export function registerNativeHeaderScroll(
-  views: NativeHeaderScrollViews | null
-) {
-  if (Platform.OS !== 'ios') return;
-  // The same views again change nothing. Made into a new host component, they
-  // would mount a container's whole native tree again on its next render.
-  const unchanged =
-    views && registeredViews
-      ? views.Host === registeredViews.Host &&
-        views.Page === registeredViews.Page
-      : !views && !registeredViews;
-  if (unchanged) return;
-  if (typeof __DEV__ !== 'undefined' && __DEV__ && mountedHosts > 0) {
-    console.warn(
-      '[collapsible-fluid-tabs] registerNativeHeaderScroll changed the registered views while a Tabs.Container is mounted. A container reads the registration as it renders, so one already on screen does not follow the change. Call it once at startup, before any container renders.'
-    );
-  }
-  registeredViews = views ? { Host: views.Host, Page: views.Page } : null;
-  nativeViews = views ? createNativeViews(views) : null;
+export function warnIfNativeHeaderViewsMissing() {
+  if (warnedMissingViews || Platform.OS !== 'ios' || available) return;
+  if (typeof __DEV__ === 'undefined' || !__DEV__) return;
+  warnedMissingViews = true;
+  console.warn(
+    "[collapsible-fluid-tabs] nativeHeaderScroll is set, but this app was built without the library's iOS native views, so the header is drawn inside each list instead. Rebuild the app with version 2.0.0 or later of the library and install pods. Expo Go does not have the views."
+  );
 }
 
-export function isNativeHeaderScrollEnabled() {
-  return nativeViews !== null;
-}
-
+// Whether the nearest container draws one header above its pages. Each
+// container says so for its own pages, so a container in a page of another
+// never registers its lists with the outer one's host.
 const SingleHeaderContext = createContext(false);
-const pageStyle = { flex: 1 } as const;
+const fillStyle = { flex: 1 } as const;
+
+/** Whether this list's container draws one header above its pages. */
+export function useSingleHeader() {
+  return useContext(SingleHeaderContext);
+}
 
 type SingleHeaderHostProps = ViewProps & {
+  /** Draw the header once, in the native host. Only true where it can be. */
+  enabled: boolean;
   activeIndex: SharedValue<number>;
   paging: SharedValue<boolean>;
+  /** Drawn after the children, over them, and never inside the native host. */
+  outsideHost?: ReactNode;
 };
 type HostRef = React.ComponentRef<typeof View>;
 
-function NativeHost({ activeIndex, paging, ...props }: SingleHeaderHostProps) {
-  const animatedProps = useAnimatedProps(() => ({
+function NativeHost({
+  activeIndex,
+  paging,
+  ...props
+}: Omit<SingleHeaderHostProps, 'enabled' | 'outsideHost'>) {
+  const { hostNativeGesture } = useTabsContext();
+  const animatedProps = useAnimatedProps<HeaderHostState>(() => ({
     activePageIndex: Math.round(activeIndex.value),
     paging: paging.value,
   }));
-  const Host = nativeViews?.Host;
   if (!Host) return null;
+  // The host takes the active list's pan onto itself, and Gesture Handler
+  // then gives that pan the relations of the Native gesture on the host:
+  // the pager first, and presses cancelled once it scrolls. The detector
+  // binds the gesture to its only child, so the host must be that child.
   return (
     <SingleHeaderContext.Provider value>
-      <Host {...props} animatedProps={animatedProps} collapsable={false} />
+      <GestureDetector gesture={hostNativeGesture}>
+        <Host {...props} animatedProps={animatedProps} collapsable={false} />
+      </GestureDetector>
     </SingleHeaderContext.Provider>
   );
 }
@@ -125,35 +92,51 @@ function NativeHost({ activeIndex, paging, ...props }: SingleHeaderHostProps) {
 // The type is written out because this file's declarations are reachable from
 // the package entry points. Inferred forwardRef output expands strict RN types
 // into private, unresolvable types_generated paths.
-/** The container root: a plain View unless native header scroll is registered. */
+/**
+ * The container root: a plain View. When enabled, it holds the native host,
+ * which holds the children, and then `outsideHost`.
+ */
 export const SingleHeaderHost: React.ForwardRefExoticComponent<
   SingleHeaderHostProps & React.RefAttributes<HostRef>
 > = forwardRef<HostRef, SingleHeaderHostProps>(function SingleHeaderHostInner(
-  { activeIndex, paging, ...props },
+  { enabled, activeIndex, paging, outsideHost, children, ...props },
   ref
 ) {
-  useEffect(() => {
-    mountedHosts += 1;
-    return () => {
-      mountedHosts -= 1;
-    };
-  }, []);
-  if (!isNativeHeaderScrollEnabled()) return <View {...props} ref={ref} />;
-  // Container's imperative host ref is only used by its web scroll listener.
-  // The native host's instance is deliberately not exposed as a View element.
-  return <NativeHost {...props} activeIndex={activeIndex} paging={paging} />;
+  if (!enabled || !Host) {
+    return (
+      <SingleHeaderContext.Provider value={false}>
+        <View {...props} ref={ref}>
+          {children}
+          {outsideHost}
+        </View>
+      </SingleHeaderContext.Provider>
+    );
+  }
+  // The host holds the active list's pan, so a drag that starts anywhere in
+  // it scrolls that list. A view that must not, such as a tab bar at the
+  // bottom, is drawn beside the host instead. The root, not the host, takes
+  // the container's style, so that view sits where it would without a host.
+  return (
+    <SingleHeaderContext.Provider value={false}>
+      <View {...props} ref={ref}>
+        <NativeHost activeIndex={activeIndex} paging={paging} style={fillStyle}>
+          {children}
+        </NativeHost>
+        {outsideHost}
+      </View>
+    </SingleHeaderContext.Provider>
+  );
 });
 // The name React shows for it, in the component tree and in warnings.
 SingleHeaderHost.displayName = 'SingleHeaderHost';
 
 /** Registers one list's native scroll view with the host. */
 export function SingleHeaderPage({ children }: { children: ReactNode }) {
-  const enabled = useContext(SingleHeaderContext);
+  const enabled = useSingleHeader();
   const pageIndex = useTabIndex();
-  const Page = nativeViews?.Page;
   if (!enabled || !Page) return <>{children}</>;
   return (
-    <Page pageIndex={pageIndex} style={pageStyle} collapsable={false}>
+    <Page pageIndex={pageIndex} style={fillStyle} collapsable={false}>
       {children}
     </Page>
   );
@@ -165,7 +148,7 @@ export function useSingleHeaderScrollComponent<P>(
   render: ((props: P) => React.ReactElement | null) | undefined,
   nativeGesture: NativeGesture
 ) {
-  const enabled = isNativeHeaderScrollEnabled();
+  const enabled = useSingleHeader();
   return useMemo(() => {
     if (!enabled || !render) return render;
     type ScrollRef = React.ComponentRef<typeof ScrollView>;

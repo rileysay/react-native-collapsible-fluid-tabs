@@ -23,6 +23,8 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/src/**",
+        "$TURBO_ROOT$/ios/**",
+        "$TURBO_ROOT$/*.podspec",
         "$TURBO_ROOT$/babel.config.js"
       ],
       "outputs": []

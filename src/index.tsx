@@ -39,12 +39,6 @@ export {
 export { useTabsContext, useTabIndex } from './context';
 export { useInitialLayoutReady } from './components/InitialLayout';
 export { useCollapsibleHeader } from './hooks';
-export { registerNativeHeaderScroll } from './components/SingleHeader';
-export type {
-  NativeHeaderScrollViews,
-  NativeHeaderScrollHostProps,
-  NativeHeaderScrollPageProps,
-} from './components/SingleHeader';
 export type { CollapsibleHeader } from './hooks';
 
 export type {

@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "packageName": "react-native-collapsible-fluid-tabs",
   "sourceHashes": {
-    "src/types.ts": "6a0090d72038c7de68e2d19d5da390ccae60320027a8663c86913076f13b92a6",
+    "src/types.ts": "a01944eebe324fd3d4c41c81467be16acd647c8177cc410afedc238e732c4358",
     "src/hooks.ts": "b2f473166d06de3b8e457f62a269ecedf9589ee243b3d25ce6a95c5b016441f4",
     "src/components/DefaultTabBar.tsx": "474b9c6cd905d3d70cffaaba6bc5c69bd7278cb35241c264e8b2a6c8a0cc18a8"
   },
@@ -389,6 +389,13 @@
           "optional": true,
           "type": "boolean",
           "description": "Allow vertical dragging on the collapsible header and tab bar. Defaults to true.",
+          "deprecated": null
+        },
+        {
+          "name": "nativeHeaderScroll",
+          "optional": true,
+          "type": "boolean",
+          "description": "iOS only. Draws the header and tab bar once, above the pages, and lets a\ndrag that starts on them, including on a button in them, scroll the\nactive list with the system's own scrolling: it flings, bounces and pulls\nto refresh as a drag on the list does. A sideways swipe still goes to the\npager first. Defaults to false.\n\nIt needs the library's native views in the app's build: a development or\nstore build made with version 2.0.0 or later of this library, with pods\ninstalled, not Expo Go. A build made with 1.x has none. Without them, iOS\ndraws the header inside each list as usual, one copy per tab, and warns\nonce in development. Android and web draw it once already and ignore\nthis prop. Changing it resets the pager and its pages, as changing the\ntabs does.",
           "deprecated": null
         },
         {

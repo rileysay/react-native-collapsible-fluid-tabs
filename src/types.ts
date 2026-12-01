@@ -196,6 +196,22 @@ export interface ContainerProps {
   swipeEnabled?: boolean;
   /** Allow vertical dragging on the collapsible header and tab bar. Defaults to true. */
   headerScrollEnabled?: boolean;
+  /**
+   * iOS only. Draws the header and tab bar once, above the pages, and lets a
+   * drag that starts on them, including on a button in them, scroll the
+   * active list with the system's own scrolling: it flings, bounces and pulls
+   * to refresh as a drag on the list does. A sideways swipe still goes to the
+   * pager first. Defaults to false.
+   *
+   * It needs the library's native views in the app's build: a development or
+   * store build made with version 2.0.0 or later of this library, with pods
+   * installed, not Expo Go. A build made with 1.x has none. Without them, iOS
+   * draws the header inside each list as usual, one copy per tab, and warns
+   * once in development. Android and web draw it once already and ignore
+   * this prop. Changing it resets the pager and its pages, as changing the
+   * tabs does.
+   */
+  nativeHeaderScroll?: boolean;
   /** Minimum horizontal travel before the direction rule can select paging. Defaults to 15 dp. */
   swipeActivationDistance?: number;
   /** Minimum vertical travel before a clearly vertical drag yields to scrolling. Defaults to 10 dp. */
@@ -388,6 +404,10 @@ export interface InternalTabsContextValue {
   /** Per-tab Native gestures wrapping each scroll view. They `requireToFail`
    * the pager pan so the list stays frozen during a horizontal page swipe. */
   listNativeGestures: any[];
+  /** The Native gesture on the native host, set up as the lists' are. With
+   * `nativeHeaderScroll` the host holds the active list's pan, and Gesture
+   * Handler looks that pan up by this gesture. */
+  hostNativeGesture: any;
   /** Native refresh controls wait for the same horizontal direction decision. */
   pagerPanGesture: any;
   /** This pager's pan, then that of every pager it sits in a page of, nearest

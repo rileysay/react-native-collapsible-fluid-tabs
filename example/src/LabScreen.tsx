@@ -19,6 +19,7 @@ import {
 import { BackButton, Button, colors } from './components';
 import { ControlsSheet } from './ControlsSheet';
 import { DemoTabsContainer } from './DemoTabsContainer';
+import { NATIVE_HEADER_SCROLL } from './nativeHeaderScroll';
 import {
   GALLERY,
   keyById,
@@ -238,6 +239,7 @@ export function LabScreen({ onBack }: { onBack: () => void }) {
   return (
     <View style={s.screen}>
       <DemoTabsContainer
+        nativeHeaderScroll={NATIVE_HEADER_SCROLL}
         demoRefresh={activeRefresh}
         renderHeader={header ? renderHeader : undefined}
         renderPinnedHeader={

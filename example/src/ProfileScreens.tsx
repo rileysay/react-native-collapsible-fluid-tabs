@@ -1,4 +1,4 @@
-import { memo, useCallback, useState, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Image, Modal, StatusBar, StyleSheet, Text, View } from 'react-native';
 import {
   GestureHandlerRootView,
@@ -39,6 +39,7 @@ import {
   colors,
 } from './components';
 import { DemoTabsContainer } from './DemoTabsContainer';
+import { NATIVE_HEADER_SCROLL } from './nativeHeaderScroll';
 import {
   GALLERY,
   LIKED_POSTS,
@@ -346,13 +347,49 @@ function XTopBar({
   );
 }
 
+/** What a visitor has set on the profile, and how to change it. */
+export type ProfileState = {
+  following: boolean;
+  notified: boolean;
+  about: boolean;
+  toggleFollowing: () => void;
+  toggleNotified: () => void;
+  toggleAbout: () => void;
+};
+
+/**
+ * Keeps the profile's Follow, notify and About state for a screen. The screen
+ * holds it, above the container, and hands it to the header: on iOS, without
+ * nativeHeaderScroll, every tab draws its own copy of the header, and state
+ * kept inside the header would differ from one tab to the next.
+ */
+export function useProfileState(): ProfileState {
+  const [following, setFollowing] = useState(false);
+  const [notified, setNotified] = useState(false);
+  const [about, setAbout] = useState(false);
+  return useMemo(
+    () => ({
+      following,
+      notified,
+      about,
+      toggleFollowing: () => setFollowing((value) => !value),
+      toggleNotified: () => setNotified((value) => !value),
+      toggleAbout: () => setAbout((value) => !value),
+    }),
+    [following, notified, about]
+  );
+}
+
 export function ProfileHeader({
   variant,
+  state,
   onOpen,
   bleed = 0,
   scrollY,
 }: {
   variant: 'x' | 'instagram';
+  /** Follow, notify and About, kept by the screen (see useProfileState). */
+  state: ProfileState;
   onOpen?: (photo: Photo) => void;
   /**
    * How far the X banner runs up past the top of the header, under a bar
@@ -362,9 +399,14 @@ export function ProfileHeader({
   /** The active list's scroll position, which the X avatar shrinks by. */
   scrollY?: SharedValue<number>;
 }) {
-  const [following, setFollowing] = useState(false);
-  const [notified, setNotified] = useState(false);
-  const [about, setAbout] = useState(false);
+  const {
+    following,
+    notified,
+    about,
+    toggleFollowing,
+    toggleNotified,
+    toggleAbout,
+  } = state;
   const isX = variant === 'x';
   return (
     <View style={s.header}>
@@ -378,7 +420,7 @@ export function ProfileHeader({
               <View style={s.xActions}>
                 <Button
                   label={notified ? 'Turn off notifications' : 'Notify me'}
-                  onPress={() => setNotified((value) => !value)}
+                  onPress={toggleNotified}
                   selected={notified}
                   style={s.xAction}
                 >
@@ -454,7 +496,7 @@ export function ProfileHeader({
                   Message
                 </Button>
                 <Button
-                  onPress={() => setFollowing((value) => !value)}
+                  onPress={toggleFollowing}
                   selected={following}
                   dark={!following}
                   style={s.xButton}
@@ -502,15 +544,11 @@ export function ProfileHeader({
               style={s.igButton}
               dark={!following}
               selected={following}
-              onPress={() => setFollowing((value) => !value)}
+              onPress={toggleFollowing}
             >
               {following ? 'Following' : 'Follow'}
             </Button>
-            <Button
-              style={s.igButton}
-              selected={about}
-              onPress={() => setAbout((value) => !value)}
-            >
+            <Button style={s.igButton} selected={about} onPress={toggleAbout}>
               {about ? 'Close bio' : 'About'}
             </Button>
           </View>
@@ -598,6 +636,7 @@ export function ProfileScreen({
 }) {
   const [index, setIndex] = useState(0);
   const [photo, setPhoto] = useState<Photo | null>(null);
+  const profile = useProfileState();
   const refresh0 = useDemoRefresh();
   const refresh1 = useDemoRefresh();
   const refresh2 = useDemoRefresh();
@@ -613,12 +652,13 @@ export function ProfileScreen({
     ({ scrollY }: HeaderRenderProps) => (
       <ProfileHeader
         variant={variant}
+        state={profile}
         onOpen={setPhoto}
         bleed={isX ? xBar : 0}
         scrollY={scrollY}
       />
     ),
-    [variant, isX, xBar]
+    [variant, profile, isX, xBar]
   );
   const renderPinnedHeader = useCallback(
     ({ topInset, scrollY }: HeaderRenderProps) =>
@@ -660,6 +700,7 @@ export function ProfileScreen({
       {/* White over the banner, and over the strip of it that stays. */}
       {isX ? <StatusBar barStyle="light-content" /> : null}
       <DemoTabsContainer
+        nativeHeaderScroll={NATIVE_HEADER_SCROLL}
         demoRefresh={activeRefresh}
         index={index}
         onIndexChange={setIndex}

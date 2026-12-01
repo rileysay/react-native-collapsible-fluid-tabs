@@ -37,4 +37,4 @@ These apply to every existing pager without a change to your code.
 - `minHeaderHeight`, the height of the collapsing header that stays visible above the tab bar once it has collapsed.
 - `pagerPosition` and `pagerPanning` from `useTabsContext`.
 - The `SwipeAttempt` and `TabBarPosition` types.
-- `registerNativeHeaderScroll`, experimental and iOS only. It is outside semantic versioning and may change or be removed in any release.
+- `nativeHeaderScroll`, iOS only and off by default. It draws the header and tab bar once, above the pages, instead of inside each list, and a drag that starts on them, a button included, scrolls the active list with the system's own scrolling. It uses two iOS native views that now come with the library, so an iOS app needs a new build, with pods installed, to use it. Without them, as in Expo Go, and on Android and web, the header is drawn as before.

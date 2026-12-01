@@ -42,7 +42,7 @@ export const colors = {
   muted: '#67736e',
   paper: '#f5f4ef',
   line: '#e4e8e5',
-  lime: '#deeead',
+  selected: '#e0e1e6',
 };
 
 export function Button({

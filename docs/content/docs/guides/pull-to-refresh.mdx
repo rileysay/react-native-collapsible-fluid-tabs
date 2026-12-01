@@ -49,7 +49,9 @@ iOS uses a native refresh control in both modes. Android stretch mode uses a bui
 
 ## Pulling from the header
 
-On iOS the header and tab bar are part of each list's own scroll view. A pull that starts on them, a button included, is the same native pull as one that starts on the list, with the list's bounce and its refresh control. Keep the refresh control configured on the list and leave its bouncing enabled.
+On iOS a pull that starts on the header or the tab bar, a button included, is the same native pull as one that starts on the list, with the list's bounce and its refresh control. Keep the refresh control configured on the list and leave its bouncing enabled.
+
+By default that is because the header and tab bar are part of each list's own scroll view: each tab draws a copy of them, so state kept inside the header is not shared between tabs. Keep such state above the container and pass it down; see [state inside the header](/docs/guides/headers#state-inside-the-header). With [`nativeHeaderScroll`](/docs/guides/headers#one-header-on-ios) they are drawn once, above the pages, and the library's native views hand a pull on them to the active list. That needs a development or store build made with version 2.0.0 or later of the library, with pods installed, not Expo Go; without one, the header stays in each list.
 
 Android stretch mode uses the library's custom pull, which can start on the header or tab bar. For Android static mode, start native refresh on the list.
 

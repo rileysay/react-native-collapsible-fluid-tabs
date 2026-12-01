@@ -64,6 +64,8 @@ npx pod-install
 
 Use an Expo development build when your Expo Go client does not include the required native versions.
 
+From version 2.0.0 the package also includes an iOS pod, which autolinking adds when you install pods. It holds the native views behind [`nativeHeaderScroll`](/docs/guides/headers#one-header-on-ios), and nothing else uses it: without it in your build, as in Expo Go, the rest of the library works as usual.
+
 ## Optional list adapters
 
 `Tabs.FlatList` and `Tabs.ScrollView` need no extra list dependency. For other lists, install the adapter's peer:
