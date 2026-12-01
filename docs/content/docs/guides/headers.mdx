@@ -71,7 +71,7 @@ For overlays inside a tab, [useCollapsibleHeader](/docs/api/hooks) exposes `coll
 
 A vertical drag that starts on the header or the tab bar scrolls the active list. How it does so depends on the platform:
 
-- **iOS.** By default the header and tab bar are drawn inside each list's own scroll view, so a drag on them is a native scroll. It flings, bounces, and pulls to refresh as a drag on the list does. With [`nativeHeaderScroll`](#one-header-on-ios) they are drawn once, and a drag on them still scrolls the list natively. `headerScrollEnabled` has no effect there.
+- **iOS.** A drag on them is a native scroll of the list. It flings, bounces, and pulls to refresh as a drag on the list does. By default the header and tab bar are drawn once, above the pages; see [one header on iOS](#one-header-on-ios). In Expo Go, in a build without the library's native views, or with `nativeHeaderScroll={false}`, they are drawn inside each list's own scroll view instead, and a drag on them scrolls the list in the same way. `headerScrollEnabled` has no effect there.
 - **Android and web.** The container moves the list itself, and respects the list's `scrollEnabled` setting. These movements stop at the list's top and bottom. Android's stretch pull can still start from the header or tab bar. The pinned header stays out of it. Set `headerScrollEnabled={false}` to turn this off. With reduced motion enabled, releasing a header drag does not start a momentum glide.
 
 See [pull to refresh](/docs/guides/pull-to-refresh#pulling-from-the-header) for pulls that start on the header.
@@ -112,11 +112,39 @@ export function ProfileWithButton({ onEdit }: { onEdit: () => void }) {
 
 With the automatic `swipeGestureTopInset`, a sideways swipe does not start on the header at all. Pass `0`, as here, to let one start on a header button too.
 
+## One header on iOS
+
+On iOS the container draws the header and tab bar once, above the pages. A drag that starts anywhere on them scrolls the active list with the system's own scrolling: it flings, bounces, and pulls to refresh as a drag on the list does. This works from a button in the header too, and a tap on the button still presses it. A press is cancelled once the drag turns into a scroll. With the automatic `swipeGestureTopInset` a sideways swipe does not start on the header. With `0`, one that starts there still goes to the pager first; see [header gestures](#header-gestures). Behind this, a native view from the library, around the header and the pages, takes over the active list's scroll gesture.
+
+A tab bar [at the bottom](/docs/guides/bottom-navigation) is no part of the header. It is drawn outside that view, and a drag on it scrolls no list.
+
+It is also cheaper than the fallback described below. The fallback draws a copy of the header and tab bar inside every tab's list, so your header is rendered and laid out once per tab, and each copy follows its own list as it scrolls. With one header, it is rendered and laid out once, however many tabs there are.
+
+### When iOS falls back to a header per tab
+
+The one header needs the library's native views in your app's build. Any development or store build made after you install version 2.0.0 or later has them, as long as pods were installed for it: run `pod install`, or let `npx expo run:ios` or an EAS build do it. Expo Go does not have them, and neither does a build made before you installed 2.0.0. There the container draws a copy of the header and tab bar inside each tab's list instead, as it did before 2.0.0. A drag on the header still scrolls the list natively, but each tab now has its own copy of your header. Keep state that the header shows above the container, as described in [state inside the header](#state-inside-the-header).
+
+With `nativeHeaderScroll` left at its default, the fallback is silent. If you set `nativeHeaderScroll={true}` yourself and the views are missing, the container warns once in development that the app needs a new build. See [installation](/docs/installation#rebuild-the-ios-app) for making one.
+
+### Turning it off
+
+Pass `nativeHeaderScroll={false}` to keep a header per tab in every build:
+
+```tsx
+<Tabs.Container nativeHeaderScroll={false} renderHeader={renderHeader}>
+  {/* Your Tabs.Tab pages */}
+</Tabs.Container>
+```
+
+Do this if something in your header or your lists behaves differently with one header than with a header per tab. Changing the prop while the container is on screen resets the pager and its pages, as changing the tabs does.
+
+Android and web ignore the prop. They draw the header once, as before, and a drag on it scrolls the list by command. Nothing here needs a patch to Gesture Handler or React Native.
+
 ## State inside the header
 
-On iOS the header is drawn inside each tab's list by default, one copy per tab. State kept inside the header component, such as a Follow button's `useState`, belongs to one copy only. Tap Follow on one tab and the other tabs still show Follow. During a swipe the two halves of the header can disagree.
+With one header, state kept inside the header component, such as a Follow button's `useState`, is the same on every tab. Where iOS draws a header per tab, in the fallback or with `nativeHeaderScroll={false}`, that state belongs to one copy only. Tap Follow on one tab and the other tabs still show Follow. During a swipe the two halves of the header can disagree.
 
-Keep that state above the container and pass it down, so every copy shows the same value:
+Keeping that state above the container and passing it down works in every case, so it is the safe pattern:
 
 ```tsx
 function Profile() {
@@ -138,22 +166,6 @@ function Profile() {
 }
 ```
 
-A context or a store above the container works as well. This matters most for state that changes the header's height, such as a bio that opens: the container measures the header from whichever copy laid out last.
-
-## One header on iOS
-
-Set `nativeHeaderScroll` to draw the header and tab bar once, above the pages, on iOS too:
-
-```tsx
-<Tabs.Container nativeHeaderScroll renderHeader={renderHeader}>
-  {/* Your Tabs.Tab pages */}
-</Tabs.Container>
-```
-
-A drag that starts on the header, a button in it included, scrolls the active list with the system's own scrolling. It flings, bounces, and pulls to refresh as a drag on the list does. A sideways swipe still goes to the pager first, and a press is cancelled once the drag scrolls. A tab bar at the bottom is no part of the header, and a drag on it scrolls no list, as without the prop. With one header, state inside it is the same on every tab.
-
-It relies on native views that come with the library from version 2.0.0. Your app needs a development build or a store build made with version 2.0.0 or later, with pods installed. A build made with 1.x has no native views from the library, and Expo Go does not have them either. Without them the container keeps drawing the header inside each list, as above, and warns once in development that the app needs a new build. Android and web already draw the header once, and ignore the prop. It needs no patch to Gesture Handler or React Native.
-
-`nativeHeaderScroll` defaults to `false`. Changing it while the container is on screen resets the pager and its pages, as changing the tabs does.
+A context or a store above the container works as well. This matters most for state that changes the header's height, such as a bio that opens: with a header per tab, the container measures the header from whichever copy laid out last.
 
 See [Tabs.Container](/docs/api/container) for the current prop definitions.

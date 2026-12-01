@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-No prop or export was removed or renamed, so existing screens compile as they are. What changes is which versions of its peers the library accepts, and how the pager behaves under a finger.
+No prop or export was removed or renamed, so existing screens compile as they are. What changes is which versions of its peers the library accepts, how the pager behaves under a finger, and, on iOS, that the header is drawn once instead of inside each list. The package now includes iOS native code for that, so iOS apps need a new build.
 
 ### New minimum versions
 
@@ -18,6 +18,10 @@ The peer requirements are now the versions Expo SDK 58 installs.
 
 `react-native-safe-area-context` and the optional list packages keep their earlier minimums. Rebuild the native app after changing these packages.
 
+### iOS native code
+
+The package now includes iOS native code: two native views, in a pod that autolinking adds when pods are installed. After upgrading, make a new iOS build: run `pod install` and rebuild, run `npx expo run:ios`, or make a new build with EAS. Reloading the JavaScript bundle is not enough. Expo Go does not include the views. Android and web have no native code from the library.
+
 ### Behavior changes
 
 These apply to every existing pager without a change to your code.
@@ -28,6 +32,7 @@ These apply to every existing pager without a change to your code.
 - **Ambiguous diagonals go to scrolling sooner.** A drag that is neither clearly sideways nor clearly vertical is left to the list after a third more than the larger of `swipeActivationDistance` and `swipeFailDistance`: 20 points with the defaults, where it was 30. A touch on a list that is still gliding is left to the list after 4 points.
 - **Nested containers share swipes by a built-in rule.** A container inside a page of another used to be left to whichever pager recognized the swipe first. The inner pager now takes a swipe while it has a tab that way, and hands it to the outer pager from its first or last tab.
 - **A container shows itself on a page with no list.** A container that starts on a page holding plain content or another container no longer waits for a list that is not there.
+- **iOS draws the header once.** In a build that includes the library's native views, the header and tab bar are drawn once, above the pages, instead of a copy inside each tab's list. A drag that starts anywhere on them, a button included, scrolls the active list with the system's own scrolling, flings and bounce. Buttons in the header still take taps, and a press is cancelled once a drag becomes a scroll. A sideways swipe on the pages still goes to the pager first, and `swipeGestureTopInset` still decides whether one can start on the header. Expo Go and builds made before upgrading fall back to the header inside each list, without a warning. Pass `nativeHeaderScroll={false}` to keep the header inside each list in every build. Android and web are unchanged.
 
 ### Added
 
@@ -37,4 +42,4 @@ These apply to every existing pager without a change to your code.
 - `minHeaderHeight`, the height of the collapsing header that stays visible above the tab bar once it has collapsed.
 - `pagerPosition` and `pagerPanning` from `useTabsContext`.
 - The `SwipeAttempt` and `TabBarPosition` types.
-- `nativeHeaderScroll`, iOS only and off by default. It draws the header and tab bar once, above the pages, instead of inside each list, and a drag that starts on them, a button included, scrolls the active list with the system's own scrolling. It uses two iOS native views that now come with the library, so an iOS app needs a new build, with pods installed, to use it. Without them, as in Expo Go, and on Android and web, the header is drawn as before.
+- `nativeHeaderScroll`, iOS only, defaults to `true`. Set it to `false` to keep the header inside each list. Setting it to `true` in a build without the library's native views warns once in development that the app needs a new build. Android and web ignore it.

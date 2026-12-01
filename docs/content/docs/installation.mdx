@@ -64,7 +64,14 @@ npx pod-install
 
 Use an Expo development build when your Expo Go client does not include the required native versions.
 
-From version 2.0.0 the package also includes an iOS pod, which autolinking adds when you install pods. It holds the native views behind [`nativeHeaderScroll`](/docs/guides/headers#one-header-on-ios), and nothing else uses it: without it in your build, as in Expo Go, the rest of the library works as usual.
+## Rebuild the iOS app
+
+From version 2.0.0 the package includes iOS native code: a pod, which autolinking adds when you install pods. It holds the native views that let the container draw the header [once, above the pages](/docs/guides/headers#one-header-on-ios). So after you install or upgrade the library, make a new iOS build:
+
+- In a bare React Native app, run `npx pod-install` and build the app again.
+- With Expo, run `npx expo run:ios`, or make a new development build with EAS.
+
+Reloading the JavaScript bundle is not enough. Until the app is rebuilt, and always in Expo Go, iOS falls back to drawing a copy of the header inside each tab's list. Everything else in the library works the same either way. Android and web need nothing new.
 
 ## Optional list adapters
 

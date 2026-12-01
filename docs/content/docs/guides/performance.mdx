@@ -13,6 +13,8 @@ None of them is a prop. All three are compiled into the native app, so each need
 | No commit pausing | A Reanimated static flag, paired with a React Native flag | iOS and Android |
 | Display link kept running while a list scrolls | A change to Worklets 0.14 | iPhones with a 120 Hz display |
 
+The last section, [the header on iOS](#the-header-on-ios), is about the library itself: how many copies of your header iOS draws.
+
 ## Reanimated static feature flags
 
 Reanimated reads `reanimated.staticFeatureFlags` from your app's `package.json` while the native project is built: during `pod install` on iOS, and when Gradle configures the project on Android. The values are compiled into Reanimated's native code. A flag you leave out keeps its default.
@@ -258,3 +260,9 @@ This is native code, so rebuild the iOS app afterwards. Like the static flags, i
 **What it costs.** At most four empty display link ticks after the last frame anything asked for. The link still pauses when nothing animates.
 
 **When to remove it.** When this page was written, on 30 November 2026, the report was open with no fix linked to it, 0.14.0 was the newest Worklets release, and the file was unchanged on the upstream main branch. Check the report whenever you upgrade Worklets, and delete the patch once a release fixes it. The patch is recorded against one Worklets version, so read it again at each upgrade instead of carrying it forward.
+
+## The header on iOS
+
+From version 2.0.0, iOS draws your header and tab bar once, above the pages, in a build that includes the library's native views. That is the cheaper arrangement. In the fallback, as in Expo Go, in a build made before you installed 2.0.0, or with `nativeHeaderScroll={false}`, each tab draws its own copy of the header inside its list. Your header is then rendered and laid out once per tab, and each copy follows its own list as it scrolls.
+
+Like the settings above, this comes with the native build: make a new one after you install or upgrade the library. [One header on iOS](/docs/guides/headers#one-header-on-ios) describes how the header behaves and when you get the fallback.

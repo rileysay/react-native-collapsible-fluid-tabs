@@ -1,7 +1,9 @@
 /**
- * Whether the examples' containers with a header draw it once, above their
- * pages, on iOS (`nativeHeaderScroll`). Set it to false to see the header drawn inside each
- * list instead. Android, web, and an iOS build made without the library's
- * native views draw the header as before either way.
+ * What the examples' containers with a header pass as `nativeHeaderScroll`,
+ * for comparing the two ways iOS draws the header. True matches the library's
+ * default: the header is drawn once, above the pages. False shows the
+ * fallback: a copy of the header inside each tab's list. Android, web, and an
+ * iOS build made without the library's native views draw the header the same
+ * either way.
  */
 export const NATIVE_HEADER_SCROLL = true;

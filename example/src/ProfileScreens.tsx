@@ -359,9 +359,10 @@ export type ProfileState = {
 
 /**
  * Keeps the profile's Follow, notify and About state for a screen. The screen
- * holds it, above the container, and hands it to the header: on iOS, without
- * nativeHeaderScroll, every tab draws its own copy of the header, and state
- * kept inside the header would differ from one tab to the next.
+ * holds it, above the container, and hands it to the header: on iOS, with
+ * nativeHeaderScroll set to false or a build without the library's native
+ * views, every tab draws its own copy of the header, and state kept inside
+ * the header would differ from one tab to the next.
  */
 export function useProfileState(): ProfileState {
   const [following, setFollowing] = useState(false);

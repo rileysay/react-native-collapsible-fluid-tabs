@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "packageName": "react-native-collapsible-fluid-tabs",
   "sourceHashes": {
-    "src/types.ts": "a01944eebe324fd3d4c41c81467be16acd647c8177cc410afedc238e732c4358",
+    "src/types.ts": "e15fd9cbabf2650931df4ad7cf7ff17a9bd50eaf81819fd36e04345d1619d421",
     "src/hooks.ts": "b2f473166d06de3b8e457f62a269ecedf9589ee243b3d25ce6a95c5b016441f4",
     "src/components/DefaultTabBar.tsx": "474b9c6cd905d3d70cffaaba6bc5c69bd7278cb35241c264e8b2a6c8a0cc18a8"
   },
@@ -395,7 +395,7 @@
           "name": "nativeHeaderScroll",
           "optional": true,
           "type": "boolean",
-          "description": "iOS only. Draws the header and tab bar once, above the pages, and lets a\ndrag that starts on them, including on a button in them, scroll the\nactive list with the system's own scrolling: it flings, bounces and pulls\nto refresh as a drag on the list does. A sideways swipe still goes to the\npager first. Defaults to false.\n\nIt needs the library's native views in the app's build: a development or\nstore build made with version 2.0.0 or later of this library, with pods\ninstalled, not Expo Go. A build made with 1.x has none. Without them, iOS\ndraws the header inside each list as usual, one copy per tab, and warns\nonce in development. Android and web draw it once already and ignore\nthis prop. Changing it resets the pager and its pages, as changing the\ntabs does.",
+          "description": "iOS only. Defaults to true. The header and tab bar are drawn once, above\nthe pages, and a drag that starts on them, including on a button in them,\nscrolls the active list with the system's own scrolling: it flings,\nbounces and pulls to refresh as a drag on the list does. A sideways swipe\non the pages still goes to the pager first. Whether one can start on the\nheader is set by `swipeGestureTopInset`.\n\nIt needs the library's native views in the app's build: a development or\nstore build made after installing version 2.0.0 or later, by running\n`pod install` and rebuilding or by making a new EAS build. Expo Go does\nnot have them. Without them, or with `nativeHeaderScroll={false}`, iOS\ndraws a copy of the header inside each tab's list instead. Setting it to\ntrue in a build without them also warns once in development. Android and\nweb ignore this prop. Changing it while the container is on screen resets\nthe pager and its pages, as changing the tabs does.",
           "deprecated": null
         },
         {

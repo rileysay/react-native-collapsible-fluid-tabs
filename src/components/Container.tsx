@@ -103,9 +103,9 @@ import {
 } from '../utils/scrollMetrics';
 
 const DEFAULT_TAB_BAR_HEIGHT = 56;
-// Whether a container asks for the single native header on iOS (see
-// ContainerProps.nativeHeaderScroll).
-const DEFAULT_NATIVE_HEADER_SCROLL = false;
+// Whether a container asks for the single native header on iOS when the app
+// does not say (see ContainerProps.nativeHeaderScroll).
+const DEFAULT_NATIVE_HEADER_SCROLL = true;
 
 // Native pager/pull handlers attach above the page row. iOS chrome lives in
 // each scroll view, or once in the native host with nativeHeaderScroll;
@@ -258,16 +258,18 @@ function createMountedTabs(
 
 /** Coordinates named tab pages, a collapsing header, and an optional pinned header. */
 export const Container = forwardRef<TabsRef, ContainerProps>(
-  function ContainerInner(
-    { nativeHeaderScroll = DEFAULT_NATIVE_HEADER_SCROLL, ...props },
-    ref
-  ) {
+  function ContainerInner({ nativeHeaderScroll, ...props }, ref) {
     const tabs = useMemo(() => extractTabs(props.children), [props.children]);
     // Off iOS, or without the native views in the app, the header is drawn
     // as it always has been.
-    const singleHeader = nativeHeaderScroll && canUseNativeHeaderScroll();
+    const singleHeader =
+      (nativeHeaderScroll ?? DEFAULT_NATIVE_HEADER_SCROLL) &&
+      canUseNativeHeaderScroll();
+    // Only an app that sets the prop to true hears that the views are
+    // missing. With the default, as in Expo Go, the container falls back
+    // without a word.
     useEffect(() => {
-      if (nativeHeaderScroll) warnIfNativeHeaderViewsMissing();
+      if (nativeHeaderScroll === true) warnIfNativeHeaderViewsMissing();
     }, [nativeHeaderScroll]);
     // Per-tab state below is built with hook loops keyed on tab count. Remount
     // the implementation whenever tab identity or order changes so React never

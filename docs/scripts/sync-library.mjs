@@ -137,6 +137,7 @@ const guides = {
   tabBarPosition: 'See [bottom navigation](/docs/guides/bottom-navigation) for a complete screen.',
   bottomInset: 'See [bottom navigation](/docs/guides/bottom-navigation#what-the-bar-is-given) for a bar that uses it.',
   canSwipe: 'See [nested pagers](/docs/guides/nested-pagers) for how containers share swipes and when to narrow them.',
+  nativeHeaderScroll: 'See [one header on iOS](/docs/guides/headers#one-header-on-ios) for how the header behaves and when iOS falls back to a header per tab.',
 };
 for (const [name, [slug, title, description]] of Object.entries(apiPages)) {
   let markdown = '---\ntitle: ' + JSON.stringify(title) + '\ndescription: ' + JSON.stringify(description) + '\n---\n\n';

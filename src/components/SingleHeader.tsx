@@ -31,9 +31,11 @@ export function canUseNativeHeaderScroll() {
 let warnedMissingViews = false;
 
 /**
- * Says once, in development, that `nativeHeaderScroll` was asked for on iOS in
- * an app built without the native views. The container then looks as it does
- * without the prop, which would otherwise give no hint why.
+ * Says once, in development, that `nativeHeaderScroll` was set to true on iOS
+ * in an app built without the native views. The container then draws the
+ * header inside each list, as with the prop set to false, which would
+ * otherwise give no hint why. The container calls this only when the app set
+ * the prop itself, not for the default.
  */
 export function warnIfNativeHeaderViewsMissing() {
   if (warnedMissingViews || Platform.OS !== 'ios' || available) return;

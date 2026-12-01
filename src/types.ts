@@ -197,19 +197,21 @@ export interface ContainerProps {
   /** Allow vertical dragging on the collapsible header and tab bar. Defaults to true. */
   headerScrollEnabled?: boolean;
   /**
-   * iOS only. Draws the header and tab bar once, above the pages, and lets a
-   * drag that starts on them, including on a button in them, scroll the
-   * active list with the system's own scrolling: it flings, bounces and pulls
-   * to refresh as a drag on the list does. A sideways swipe still goes to the
-   * pager first. Defaults to false.
+   * iOS only. Defaults to true. The header and tab bar are drawn once, above
+   * the pages, and a drag that starts on them, including on a button in them,
+   * scrolls the active list with the system's own scrolling: it flings,
+   * bounces and pulls to refresh as a drag on the list does. A sideways swipe
+   * on the pages still goes to the pager first. Whether one can start on the
+   * header is set by `swipeGestureTopInset`.
    *
    * It needs the library's native views in the app's build: a development or
-   * store build made with version 2.0.0 or later of this library, with pods
-   * installed, not Expo Go. A build made with 1.x has none. Without them, iOS
-   * draws the header inside each list as usual, one copy per tab, and warns
-   * once in development. Android and web draw it once already and ignore
-   * this prop. Changing it resets the pager and its pages, as changing the
-   * tabs does.
+   * store build made after installing version 2.0.0 or later, by running
+   * `pod install` and rebuilding or by making a new EAS build. Expo Go does
+   * not have them. Without them, or with `nativeHeaderScroll={false}`, iOS
+   * draws a copy of the header inside each tab's list instead. Setting it to
+   * true in a build without them also warns once in development. Android and
+   * web ignore this prop. Changing it while the container is on screen resets
+   * the pager and its pages, as changing the tabs does.
    */
   nativeHeaderScroll?: boolean;
   /** Minimum horizontal travel before the direction rule can select paging. Defaults to 15 dp. */
