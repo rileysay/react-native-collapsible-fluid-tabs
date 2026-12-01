@@ -69,79 +69,170 @@ iOS uses a default system tint; an explicit `tintColor` takes precedence.
 
 ## Your own indicator
 
-React Native's `RefreshControl` lets you change the spinner's color and title, but not the spinner itself or how far a pull must go to refresh. To draw your own on iOS, keep the native control, so iOS still decides when a pull refreshes, and hide its spinner with a transparent `tintColor`. Then draw your indicator from `scrollY`, which [`useCollapsibleHeader`](/docs/api/hooks#usecollapsibleheader) returns. It goes below `0` while the list is past its top, both while you pull and during the bounce after a fling.
+React Native's `RefreshControl` lets you change the spinner's color and title, but not the spinner itself or how far a pull must go to refresh. To draw your own on iOS, keep the native control, so iOS still decides when a pull refreshes, and hide its spinner with a transparent `tintColor`. Then draw your indicator from the container's `scrollY`, which [`useTabsContext`](/docs/api/hooks#usetabscontext) returns. It goes below `0` while the active list is past its top, both while you pull and during the bounce after a fling.
 
-This example is for `stretch` mode. It draws a thin bar under the pinned header that appears as soon as the list goes past its top, fills from the left as the pull grows, and stays full while refreshing:
+This example is for `stretch` mode. It replaces the spinner with a thin bar under the pinned header:
+
+- It shows as soon as the list goes past its top, even in a small bounce, and slides down with the pull.
+- It grows from the middle as the pull nears `PULL_DISTANCE`.
+- While the tab you are on refreshes, it stays full and a shine moves across it. The shine stops while the app is in the background, while the screen is not focused, and when Reduce Motion is on.
 
 ```tsx
-import { useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { RefreshControl } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
-import { Tabs, useCollapsibleHeader } from 'react-native-collapsible-fluid-tabs';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
+import { Tabs, useTabsContext } from 'react-native-collapsible-fluid-tabs';
 
-// How much of the pull the bar uses to slide into view.
-const REVEAL = 56;
-// An estimate of how far a pull must go to refresh. iOS does not expose it.
-const PULL_TO_REFRESH = 72;
+// How far a pull fills the bar. Choose your own; this example uses 72.
+const PULL_DISTANCE = 72;
+// The strip under the pinned header that the bar slides into.
+const REVEAL_HEIGHT = 56;
 const BAR_HEIGHT = 4;
+const BAR_COLOR = '#2555E8';
 
-const posts = Array.from({ length: 30 }, (_, i) => ({ id: String(i), title: `Post ${i + 1}` }));
+type IndicatorProps = {
+  /** Whether each tab is refreshing, in tab order. */
+  refreshingByIndex: readonly boolean[];
+  /** Whether the screen is showing, for example from your navigator's useIsFocused(). */
+  focused?: boolean;
+};
 
-function RefreshBar({ refreshing }: { refreshing: boolean }) {
-  const { scrollY, topInset, pinnedHeaderHeight } = useCollapsibleHeader();
+/** iOS still owns the pull, the threshold, and the settling; this only replaces the spinner. */
+export function RefreshOverscrollIndicator(props: IndicatorProps) {
+  return Platform.OS === 'ios' ? <IOSRefreshIndicator {...props} /> : null;
+}
+
+function IOSRefreshIndicator({ refreshingByIndex, focused = true }: IndicatorProps) {
+  const { activeIndex, pinnedHeaderHeight, scrollY, topInset } = useTabsContext();
+  const reducedMotion = useReducedMotion();
+  const [foreground, setForeground] = useState(() => AppState.currentState === 'active');
+  const turn = useSharedValue(0);
+  const refreshStates = useSharedValue(refreshingByIndex);
+  const animate = focused && foreground && !reducedMotion;
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
+    return () => subscription.remove();
+  }, []);
+  useEffect(() => () => cancelAnimation(turn), [turn]);
+  useEffect(() => {
+    refreshStates.set([...refreshingByIndex]);
+  }, [refreshingByIndex, refreshStates]);
+
+  // The shine runs while the active tab refreshes and its list is still pulled down.
+  useAnimatedReaction(
+    () => animate && scrollY.get() < 0 && !!refreshStates.get()[activeIndex.get()],
+    (spinning, previous) => {
+      if (spinning === previous) return;
+      cancelAnimation(turn);
+      turn.set(0);
+      if (spinning) turn.set(withRepeat(withTiming(1, { duration: 500, easing: Easing.linear }), -1, true));
+    }
+  );
+
   const revealStyle = useAnimatedStyle(() => {
-    const pull = Math.min(REVEAL, Math.max(0, -scrollY.value));
+    const pull = Math.min(REVEAL_HEIGHT, Math.max(0, -scrollY.get()));
     return {
+      // No dead zone: even a small bounce shows the bar.
       opacity: Math.min(1, pull / 4),
-      transform: [{ translateY: pull / 2 - BAR_HEIGHT / 2 }],
+      transform: [{ translateY: pull - REVEAL_HEIGHT }],
     };
   });
-  const fillStyle = useAnimatedStyle(() => {
-    const pull = Math.max(0, -scrollY.value);
-    return { transform: [{ scaleX: refreshing ? 1 : Math.min(1, pull / PULL_TO_REFRESH) }] };
+  const positionStyle = useAnimatedStyle(() => {
+    const pull = Math.min(REVEAL_HEIGHT, Math.max(0, -scrollY.get()));
+    return { transform: [{ translateY: REVEAL_HEIGHT - pull / 2 - BAR_HEIGHT / 2 }] };
   });
-  if (Platform.OS !== 'ios') return null;
+  const progressStyle = useAnimatedStyle(() => {
+    const pull = Math.max(0, -scrollY.get());
+    const refreshing = !!refreshStates.get()[activeIndex.get()];
+    return { transform: [{ scaleX: refreshing ? 1 : Math.min(1, pull / PULL_DISTANCE) }] };
+  });
+  const sheenStyle = useAnimatedStyle(() => ({
+    opacity: animate && !!refreshStates.get()[activeIndex.get()] ? 1 : 0,
+    transform: [{ translateX: `${-100 + turn.get() * 300}%` }],
+  }));
+
   return (
-    <View pointerEvents="none" style={[styles.slot, { top: topInset + pinnedHeaderHeight }]}>
-      <Animated.View style={[styles.track, revealStyle]}>
-        <Animated.View style={[styles.fill, fillStyle]} />
+    <View
+      pointerEvents="none"
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.viewport, { top: pinnedHeaderHeight + topInset }]}
+    >
+      <Animated.View style={[styles.reveal, revealStyle]}>
+        <Animated.View style={[styles.position, positionStyle]}>
+          <Animated.View style={[styles.bar, progressStyle]}>
+            <Animated.View style={[styles.sheen, sheenStyle]} />
+          </Animated.View>
+        </Animated.View>
       </Animated.View>
     </View>
   );
 }
 
-export function FeedScreen() {
-  const [refreshing, setRefreshing] = useState(false);
-  const refresh = async () => {
-    setRefreshing(true);
+const posts = Array.from({ length: 30 }, (_, i) => ({ id: String(i), title: `Post ${i + 1}` }));
+const likes = Array.from({ length: 30 }, (_, i) => ({ id: String(i), title: `Like ${i + 1}` }));
+
+export function ProfileScreen() {
+  const [refreshingTabs, setRefreshingTabs] = useState<string[]>([]);
+  const refresh = async (tab: string) => {
+    setRefreshingTabs((tabs) => [...tabs, tab]);
     try {
       // Your request goes here.
       await new Promise<void>((resolve) => setTimeout(() => resolve(), 1500));
     } finally {
-      setRefreshing(false);
+      setRefreshingTabs((tabs) => tabs.filter((other) => other !== tab));
     }
   };
+  const refreshControl = (tab: string) => (
+    <RefreshControl
+      refreshing={refreshingTabs.includes(tab)}
+      onRefresh={() => refresh(tab)}
+      // The bar replaces the system spinner on iOS.
+      tintColor={Platform.OS === 'ios' ? 'transparent' : undefined}
+    />
+  );
 
   return (
     <Tabs.Container
       pullDownBehavior="stretch"
-      pinnedHeaderHeight={0}
-      renderPinnedHeader={() => <RefreshBar refreshing={refreshing} />}
+      renderPinnedHeader={({ topInset }) => (
+        <>
+          <View style={[styles.pinnedHeader, { paddingTop: topInset }]}>
+            <Text style={styles.title}>Profile</Text>
+          </View>
+          <RefreshOverscrollIndicator
+            refreshingByIndex={[refreshingTabs.includes('posts'), refreshingTabs.includes('likes')]}
+          />
+        </>
+      )}
       renderHeader={() => <View style={styles.header} />}
     >
-      <Tabs.Tab name="feed" label="Feed">
+      <Tabs.Tab name="posts" label="Posts">
         <Tabs.FlatList
           data={posts}
-          keyExtractor={(post) => post.id}
-          renderItem={({ item }) => <Text style={styles.post}>{item.title}</Text>}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={refresh}
-              tintColor={Platform.OS === 'ios' ? 'transparent' : undefined}
-            />
-          }
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <Text style={styles.row}>{item.title}</Text>}
+          refreshControl={refreshControl('posts')}
+        />
+      </Tabs.Tab>
+      <Tabs.Tab name="likes" label="Likes">
+        <Tabs.FlatList
+          data={likes}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <Text style={styles.row}>{item.title}</Text>}
+          refreshControl={refreshControl('likes')}
         />
       </Tabs.Tab>
     </Tabs.Container>
@@ -149,18 +240,30 @@ export function FeedScreen() {
 }
 
 const styles = StyleSheet.create({
-  slot: { position: 'absolute', left: 0, right: 0, height: REVEAL, overflow: 'hidden' },
-  track: { height: BAR_HEIGHT },
-  fill: { height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2, backgroundColor: '#2f6bff', transformOrigin: 'left' },
+  viewport: { position: 'absolute', left: 0, right: 0, height: REVEAL_HEIGHT, overflow: 'hidden' },
+  reveal: { height: REVEAL_HEIGHT, overflow: 'hidden' },
+  position: { marginHorizontal: 0, height: BAR_HEIGHT },
+  bar: { height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2, backgroundColor: BAR_COLOR, overflow: 'hidden' },
+  sheen: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: '50%',
+    backgroundImage:
+      'linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.75) 50%, rgba(255, 255, 255, 0) 100%)',
+  },
+  pinnedHeader: { backgroundColor: '#ffffff', paddingHorizontal: 16, paddingBottom: 12 },
+  title: { fontSize: 17, fontWeight: '600' },
   header: { height: 200 },
-  post: { padding: 16 },
+  row: { padding: 16 },
 });
 ```
 
-- **Where it sits.** `renderPinnedHeader` keeps the bar in place while the page and the header ride down. This screen has no pinned header of its own, so `renderPinnedHeader` returns only the bar and `pinnedHeaderHeight={0}` keeps it at the top. With a pinned header, return the bar after it and leave `pinnedHeaderHeight` out; the bar then hangs just below it.
-- **`static` mode.** There the header stays in place and the gap opens under the tab bar. Put the bar at `topInset + pinnedHeaderHeight + headerHeight.value + tabBarHeight` instead, in an animated style, because `headerHeight` is a shared value.
-- **The pull distance.** `PULL_TO_REFRESH` only sets how fast the bar fills. To match it to iOS on a device, log the pull, `-scrollY.value`, at the moment `refreshing` turns true after a few slow pulls, and use the smallest value. A fast pull overshoots before JavaScript hears about it.
-- **Several tabs.** When tabs refresh separately, pass the active tab's refresh state to the bar. `onIndexChange` on the container tells you which tab that is.
-- **Android.** The example draws nothing there. Android shows its own spinner, or the library's built-in indicator in `stretch` mode.
+- **Where it sits.** It is rendered from `renderPinnedHeader`, after the pinned header, so it stays in place while the page and the header ride down, and hangs just below the pinned header. The container's `pinnedHeaderHeight + topInset` is the bottom of a pinned header that pads itself by `topInset`, as this one does. With no pinned header, return only the indicator from `renderPinnedHeader`; it then sits at `topInset`.
+- **The pull distance.** `PULL_DISTANCE` sets how far a pull fills the bar. iOS does not expose its own refresh distance, so pick the number that feels right in your app. This example uses 72.
+- **Focus.** Pass `focused` from your navigator, for example `useIsFocused()`, so the shine stops when another screen covers this one.
+- **`static` mode.** There the header stays in place and the gap opens under the tab bar, so place the viewport at `topInset + pinnedHeaderHeight + headerHeight + tabBarHeight` instead, in an animated style, because `headerHeight` is a shared value.
+- **Android.** The indicator draws nothing there. Android shows its own spinner, or the library's built-in indicator in `stretch` mode.
 
 The repository's example includes an experimental [React Native 0.88.1 refresh patch](https://github.com/rileysay/react-native-collapsible-fluid-tabs/blob/main/.yarn/patches/react-native-npm-0.88.1-a26c4d71a9.patch). Testing it requires rebuilding the iOS client. Installing this library does not apply that native patch to your app.
