@@ -232,6 +232,8 @@ export function NavigationScreen({
         // The bar above the container already keeps clear of the status bar.
         topInset={0}
         tabBarPosition="bottom"
+        // Bottom tabs jump to the pressed tab, as app tab bars do. Swipes still slide.
+        animateTabPress={false}
         tabBarHeight={floatingTabBarHeight}
         renderTabBar={renderTabBar}
         // Matches the profile's, so its edge swipes can start at the edge.

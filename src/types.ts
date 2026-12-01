@@ -183,6 +183,14 @@ export interface ContainerProps {
    */
   scrollToTopOnTabPress?: boolean;
   /**
+   * Whether pressing a tab slides the pages to it. Defaults to `true`. Set
+   * `false` to jump straight to the pressed tab, as bottom navigation usually
+   * does. A tab bar that follows `pagerOffset`, as the default one does, jumps
+   * with it. Swipes still slide, and pressing the active tab still scrolls it
+   * to the top.
+   */
+  animateTabPress?: boolean;
+  /**
    * Custom tab bar; omit for the default pill bar, or return null to hide it.
    * Set tabBarHeight to 0 to remove its reserved space. With
    * `tabBarPosition="bottom"` it is rendered in a slot pinned to the bottom

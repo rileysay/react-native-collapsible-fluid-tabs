@@ -160,6 +160,20 @@ boolean
 Tapping the already-active tab scrolls its list back to the top (the X
 behavior). Defaults to `true`; set `false` to make re-taps inert.
 
+## animateTabPress
+
+Optional
+
+```ts
+boolean
+```
+
+Whether pressing a tab slides the pages to it. Defaults to `true`. Set
+`false` to jump straight to the pressed tab, as bottom navigation usually
+does. A tab bar that follows `pagerOffset`, as the default one does, jumps
+with it. Swipes still slide, and pressing the active tab still scrolls it
+to the top.
+
 ## renderTabBar
 
 Optional

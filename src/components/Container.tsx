@@ -1996,6 +1996,7 @@ function useTabNavigation({
   listRefs,
   listMounted,
   scrollToTopOnTabPress,
+  animateTabPress,
   handleIndexChange,
 }: {
   controlledIndex: number | undefined;
@@ -2020,6 +2021,7 @@ function useTabNavigation({
   listRefs: AnimatedRef<any>[];
   listMounted: SharedValue<boolean>[];
   scrollToTopOnTabPress: boolean;
+  animateTabPress: boolean;
   handleIndexChange: (index: number, notifyParent?: boolean) => void;
 }) {
   const prepareForIndexChange = useCallback(
@@ -2189,10 +2191,11 @@ function useTabNavigation({
         if (scrollToTopOnTabPress) scrollActiveTabToTop();
         return;
       }
-      goToIndex(index, true);
+      goToIndex(index, animateTabPress);
     },
     [
       goToIndex,
+      animateTabPress,
       scrollToTopOnTabPress,
       scrollActiveTabToTop,
       activeIndex,
@@ -2490,6 +2493,7 @@ function ContainerImpl(props: ContainerImplProps) {
     index: controlledIndex,
     onIndexChange,
     scrollToTopOnTabPress = true,
+    animateTabPress = true,
     renderTabBar,
     containerStyle,
     swipeEnabled = true,
@@ -2913,6 +2917,7 @@ function ContainerImpl(props: ContainerImplProps) {
     listRefs,
     listMounted,
     scrollToTopOnTabPress,
+    animateTabPress,
     handleIndexChange,
   });
 

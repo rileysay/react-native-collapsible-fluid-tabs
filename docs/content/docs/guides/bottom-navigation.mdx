@@ -48,6 +48,8 @@ Four things change when the bar is at the bottom:
 
 `tabBarPosition="top"` is the default and behaves as it always has.
 
+Pressing a tab slides the pages to it, at the bottom as at the top. To jump to the pressed tab instead, as app tab bars do, see [jump instead of sliding](#jump-instead-of-sliding).
+
 ## Draw your own bar
 
 `renderTabBar` works as it does at the top. This screen draws a plain bar with a marker that follows the pages as they slide:
@@ -243,16 +245,24 @@ A page does not have to hold one of the library's scrollables. Plain content wor
 
 A page can hold another container instead of a list. See [nested pagers](/docs/guides/nested-pagers).
 
-## Jump to a far tab
+## Jump instead of sliding
 
 `onTabPress` slides to the page it is given, through every page between. From the first of four tabs to the last, the two pages between slide past. For main tabs that is rarely wanted.
 
-`setIndex` on the [imperative ref](/docs/api/ref) takes a second argument. Pass `false` and the page is shown at once:
+Pass `animateTabPress={false}` and every tab press jumps straight to its page. A tab bar that follows `pagerOffset`, as the default one does, jumps with it. Swipes between pages still slide, and pressing the selected tab still scrolls it back to its top:
+
+```tsx
+<Tabs.Container tabBarPosition="bottom" animateTabPress={false}>
+  {/* Your Tabs.Tab pages */}
+</Tabs.Container>
+```
+
+To decide press by press, use `setIndex` on the [imperative ref](/docs/api/ref). It takes a second argument; pass `false` and the page is shown at once:
 
 - `pager.current?.setIndex(index, false)` jumps, with no slide.
-- `onTabPress(index)` slides, and scrolls the selected tab back to its top when it is pressed again.
+- `onTabPress(index)` slides, or jumps with `animateTabPress={false}`, and scrolls the selected tab back to its top when it is pressed again.
 
-The example uses the first for a tab more than one page away and the second for the rest. Both report through `onIndexChange`.
+The bar in [draw your own bar](#draw-your-own-bar) uses the first for a tab more than one page away and the second for the rest, so a neighbor slides in and a far tab appears at once. Both report through `onIndexChange`.
 
 ## When a navigator fits better
 

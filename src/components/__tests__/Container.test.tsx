@@ -242,6 +242,21 @@ it('does not restart a tab-tap animation when the parent acknowledges it', () =>
   expect(withTiming).toHaveBeenCalledTimes(1);
 });
 
+it('jumps to a pressed tab without animating when animateTabPress is false', () => {
+  renderPager({ animateTabPress: false });
+  act(() => tabBar.onTabPress(3));
+  expect(pagerRef.current!.getIndex()).toBe(3);
+  expect(withTiming).not.toHaveBeenCalled();
+  expect(withSpring).not.toHaveBeenCalled();
+});
+
+it('still slides a swipe when animateTabPress is false', () => {
+  renderPager({ animateTabPress: false });
+  swipe();
+  expect(pagerRef.current!.getIndex()).toBe(2);
+  expect(withSpring).toHaveBeenCalledTimes(1);
+});
+
 it.each([false, true])(
   'does not let an old swipe release replace tab-tap navigation (canceled: %s)',
   (canceled) => {

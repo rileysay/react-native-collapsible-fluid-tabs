@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "packageName": "react-native-collapsible-fluid-tabs",
   "sourceHashes": {
-    "src/types.ts": "e15fd9cbabf2650931df4ad7cf7ff17a9bd50eaf81819fd36e04345d1619d421",
+    "src/types.ts": "9725d4d9bf7db3b17c6cc58402cdf5796f0aea13d94123dcc7692b1e7970d518",
     "src/hooks.ts": "b2f473166d06de3b8e457f62a269ecedf9589ee243b3d25ce6a95c5b016441f4",
     "src/components/DefaultTabBar.tsx": "474b9c6cd905d3d70cffaaba6bc5c69bd7278cb35241c264e8b2a6c8a0cc18a8"
   },
@@ -361,6 +361,13 @@
           "optional": true,
           "type": "boolean",
           "description": "Tapping the already-active tab scrolls its list back to the top (the X\nbehavior). Defaults to `true`; set `false` to make re-taps inert.",
+          "deprecated": null
+        },
+        {
+          "name": "animateTabPress",
+          "optional": true,
+          "type": "boolean",
+          "description": "Whether pressing a tab slides the pages to it. Defaults to `true`. Set\n`false` to jump straight to the pressed tab, as bottom navigation usually\ndoes. A tab bar that follows `pagerOffset`, as the default one does, jumps\nwith it. Swipes still slide, and pressing the active tab still scrolls it\nto the top.",
           "deprecated": null
         },
         {

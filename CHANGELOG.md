@@ -42,4 +42,5 @@ These apply to every existing pager without a change to your code.
 - `minHeaderHeight`, the height of the collapsing header that stays visible above the tab bar once it has collapsed.
 - `pagerPosition` and `pagerPanning` from `useTabsContext`.
 - The `SwipeAttempt` and `TabBarPosition` types.
+- `animateTabPress`, defaults to `true`. Set it to `false` and a tab press jumps straight to its page instead of sliding there, as bottom navigation usually does. Swipes still slide, and pressing the selected tab still scrolls it to the top.
 - `nativeHeaderScroll`, iOS only, defaults to `true`. Set it to `false` to keep the header inside each list. Setting it to `true` in a build without the library's native views warns once in development that the app needs a new build. Android and web ignore it.
