@@ -67,4 +67,100 @@ The stock Gesture Handler refresh control has no refresh UI on web and is omitte
 
 iOS uses a default system tint; an explicit `tintColor` takes precedence.
 
+## Your own indicator
+
+React Native's `RefreshControl` lets you change the spinner's color and title, but not the spinner itself or how far a pull must go to refresh. To draw your own on iOS, keep the native control, so iOS still decides when a pull refreshes, and hide its spinner with a transparent `tintColor`. Then draw your indicator from `scrollY`, which [`useCollapsibleHeader`](/docs/api/hooks#usecollapsibleheader) returns. It goes below `0` while the list is past its top, both while you pull and during the bounce after a fling.
+
+This example is for `stretch` mode. It draws a thin bar under the pinned header that appears as soon as the list goes past its top, fills from the left as the pull grows, and stays full while refreshing:
+
+```tsx
+import { useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { Tabs, useCollapsibleHeader } from 'react-native-collapsible-fluid-tabs';
+
+// How much of the pull the bar uses to slide into view.
+const REVEAL = 56;
+// An estimate of how far a pull must go to refresh. iOS does not expose it.
+const PULL_TO_REFRESH = 72;
+const BAR_HEIGHT = 4;
+
+const posts = Array.from({ length: 30 }, (_, i) => ({ id: String(i), title: `Post ${i + 1}` }));
+
+function RefreshBar({ refreshing }: { refreshing: boolean }) {
+  const { scrollY, topInset, pinnedHeaderHeight } = useCollapsibleHeader();
+  const revealStyle = useAnimatedStyle(() => {
+    const pull = Math.min(REVEAL, Math.max(0, -scrollY.value));
+    return {
+      opacity: Math.min(1, pull / 4),
+      transform: [{ translateY: pull / 2 - BAR_HEIGHT / 2 }],
+    };
+  });
+  const fillStyle = useAnimatedStyle(() => {
+    const pull = Math.max(0, -scrollY.value);
+    return { transform: [{ scaleX: refreshing ? 1 : Math.min(1, pull / PULL_TO_REFRESH) }] };
+  });
+  if (Platform.OS !== 'ios') return null;
+  return (
+    <View pointerEvents="none" style={[styles.slot, { top: topInset + pinnedHeaderHeight }]}>
+      <Animated.View style={[styles.track, revealStyle]}>
+        <Animated.View style={[styles.fill, fillStyle]} />
+      </Animated.View>
+    </View>
+  );
+}
+
+export function FeedScreen() {
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      // Your request goes here.
+      await new Promise<void>((resolve) => setTimeout(() => resolve(), 1500));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <Tabs.Container
+      pullDownBehavior="stretch"
+      pinnedHeaderHeight={0}
+      renderPinnedHeader={() => <RefreshBar refreshing={refreshing} />}
+      renderHeader={() => <View style={styles.header} />}
+    >
+      <Tabs.Tab name="feed" label="Feed">
+        <Tabs.FlatList
+          data={posts}
+          keyExtractor={(post) => post.id}
+          renderItem={({ item }) => <Text style={styles.post}>{item.title}</Text>}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refresh}
+              tintColor={Platform.OS === 'ios' ? 'transparent' : undefined}
+            />
+          }
+        />
+      </Tabs.Tab>
+    </Tabs.Container>
+  );
+}
+
+const styles = StyleSheet.create({
+  slot: { position: 'absolute', left: 0, right: 0, height: REVEAL, overflow: 'hidden' },
+  track: { height: BAR_HEIGHT },
+  fill: { height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2, backgroundColor: '#2f6bff', transformOrigin: 'left' },
+  header: { height: 200 },
+  post: { padding: 16 },
+});
+```
+
+- **Where it sits.** `renderPinnedHeader` keeps the bar in place while the page and the header ride down. This screen has no pinned header of its own, so `renderPinnedHeader` returns only the bar and `pinnedHeaderHeight={0}` keeps it at the top. With a pinned header, return the bar after it and leave `pinnedHeaderHeight` out; the bar then hangs just below it.
+- **`static` mode.** There the header stays in place and the gap opens under the tab bar. Put the bar at `topInset + pinnedHeaderHeight + headerHeight.value + tabBarHeight` instead, in an animated style, because `headerHeight` is a shared value.
+- **The pull distance.** `PULL_TO_REFRESH` only sets how fast the bar fills. To match it to iOS on a device, log the pull, `-scrollY.value`, at the moment `refreshing` turns true after a few slow pulls, and use the smallest value. A fast pull overshoots before JavaScript hears about it.
+- **Several tabs.** When tabs refresh separately, pass the active tab's refresh state to the bar. `onIndexChange` on the container tells you which tab that is.
+- **Android.** The example draws nothing there. Android shows its own spinner, or the library's built-in indicator in `stretch` mode.
+
 The repository's example includes an experimental [React Native 0.88.1 refresh patch](https://github.com/rileysay/react-native-collapsible-fluid-tabs/blob/main/.yarn/patches/react-native-npm-0.88.1-a26c4d71a9.patch). Testing it requires rebuilding the iOS client. Installing this library does not apply that native patch to your app.

@@ -40,6 +40,7 @@ await addExample(path.join(root, 'content/docs/quick-start.mdx'), 'ProfileScreen
 await addExample(path.join(root, 'content/docs/installation.mdx'), 'Providers.tsx');
 await addExample(path.join(root, 'content/docs/api/hooks.mdx'), 'HeaderOverlay.tsx');
 await addExample(path.join(root, 'content/docs/guides/headers.mdx'), 'ProfileWithButton.tsx');
+await addExample(path.join(root, 'content/docs/guides/pull-to-refresh.mdx'), 'CustomRefreshIndicator.tsx');
 await addExamples(path.join(root, 'content/docs/guides/bottom-navigation.mdx'), ['DefaultBarTabs.tsx', 'CustomBarTabs.tsx']);
 await addExamples(path.join(root, 'content/docs/guides/nested-pagers.mdx'), ['AppTabs.tsx', 'EdgeProfileTabs.tsx']);
 
@@ -77,4 +78,4 @@ if (diagnostics.length) {
     getNewLine: () => '\n',
   }));
   process.exitCode = 1;
-} else console.log('Passed: ' + sources.size + ' complete examples (quick start, provider setup, hook, header buttons, bottom navigation, and nested pagers) compile against the public declarations.');
+} else console.log('Passed: ' + sources.size + ' complete examples (quick start, provider setup, hook, header buttons, refresh indicator, bottom navigation, and nested pagers) compile against the public declarations.');
