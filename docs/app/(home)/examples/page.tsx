@@ -17,14 +17,14 @@ export default function Examples() {
           <li><span>02</span><div><strong>Scroll</strong><p>Scroll the list to collapse the header while the tab bar stays visible.</p></div></li>
           <li><span>03</span><div><strong>Switch tabs</strong><p>Tap a tab or swipe horizontally to change pages.</p></div></li>
         </ol>
-        <div className="hero-actions"><Link href="/docs/quick-start" className="button button-primary">Build this <ArrowRight size={18} aria-hidden="true" /></Link><a href="/demo" className="button button-secondary" target="_blank" rel="noreferrer">Open web demo <ArrowUpRight size={18} aria-hidden="true" /></a></div>
+        <div className="hero-actions"><Link href="/docs/quick-start" className="button button-primary">Build this <ArrowRight size={18} aria-hidden="true" /></Link><a href="/demo" className="button button-secondary" target="_blank" rel="noreferrer">Open web demo <ArrowUpRight size={18} aria-hidden="true" /></a><a href="https://github.com/rileysay/react-native-collapsible-fluid-tabs/tree/main/example#run-it-on-your-phone" className="button button-secondary" target="_blank" rel="noreferrer">Run on your phone <ArrowUpRight size={18} aria-hidden="true" /></a></div>
       </div>
     </section>
     <p className="example-note">This example runs on React Native Web. Native refresh indicators and device frame pacing are platform-specific; test those on iOS and Android. <Link href="/docs/guides/web" className="underline underline-offset-4">Read the web notes.</Link></p>
     <div className="recipe-links">
-      <Link href="/docs/guides/headers" className="recipe-link"><h3>Headers ↗</h3><p>Configure collapsing and pinned headers.</p></Link>
-      <Link href="/docs/guides/list-adapters" className="recipe-link"><h3>List adapters ↗</h3><p>Use FlatList, ScrollView, LegendList, or FlashList.</p></Link>
-      <Link href="/docs/guides/pull-to-refresh" className="recipe-link"><h3>Pull to refresh ↗</h3><p>Configure native pull-to-refresh behavior.</p></Link>
+      <Link href="/docs/guides/headers" className="recipe-link"><h3>Headers <ArrowUpRight size={16} aria-hidden="true" /></h3><p>Configure collapsing and pinned headers.</p></Link>
+      <Link href="/docs/guides/list-adapters" className="recipe-link"><h3>List adapters <ArrowUpRight size={16} aria-hidden="true" /></h3><p>Use FlatList, ScrollView, LegendList, or FlashList.</p></Link>
+      <Link href="/docs/guides/pull-to-refresh" className="recipe-link"><h3>Pull to refresh <ArrowUpRight size={16} aria-hidden="true" /></h3><p>Configure native pull-to-refresh behavior.</p></Link>
     </div>
   </main>;
 }

@@ -12,6 +12,7 @@ import type { Metadata } from 'next';
 import { createRelativeLink } from 'fumadocs-ui/mdx';
 import { getPageImageUrl, getPageMarkdownUrl } from '@/lib/shared';
 import { DocsTOC, DocsTOCPopover, DocsTOCProvider } from '@/components/docs-toc';
+import { ArrowUpRight } from 'reicon-react/icons/ArrowUpRight';
 
 export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   const params = await props.params;
@@ -41,8 +42,8 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
       <DocsDescription className="mb-0">{page.data.description}</DocsDescription>
       <div className="flex flex-row flex-wrap gap-3 items-center border-b pb-6">
         <MarkdownCopyButton markdownUrl={markdownUrl} />
-        <a className="text-xs text-fd-muted-foreground hover:text-fd-foreground" href={editUrl}>Edit this page ↗</a>
-        <a className="text-xs text-fd-muted-foreground hover:text-fd-foreground" href="https://github.com/rileysay/react-native-collapsible-fluid-tabs">Library source ↗</a>
+        <a className="inline-flex items-center gap-1 text-xs text-fd-muted-foreground hover:text-fd-foreground" href={editUrl}>Edit this page <ArrowUpRight size={12} aria-hidden="true" /></a>
+        <a className="inline-flex items-center gap-1 text-xs text-fd-muted-foreground hover:text-fd-foreground" href="https://github.com/rileysay/react-native-collapsible-fluid-tabs">Library source <ArrowUpRight size={12} aria-hidden="true" /></a>
       </div>
       <DocsBody>
         <MDX

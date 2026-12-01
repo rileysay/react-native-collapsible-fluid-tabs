@@ -7,6 +7,16 @@ corepack yarn install
 corepack yarn example start --port 8082
 ```
 
+## Run it on your phone
+
+The web demo cannot show native scrolling, bounce, pull to refresh, or the one header on iOS. On a phone, the example needs a development build: Expo Go does not have the library's native views.
+
+- **iPhone**, on a Mac with Xcode: `corepack yarn example ios --device`. Leave out `--device` for the simulator.
+- **Android**, with the Android SDK: `corepack yarn example android --device`.
+- **Without a Mac**, build with EAS under your own Expo account, as Expo's [development builds guide](https://docs.expo.dev/develop/development-builds/introduction/) describes. First remove `owner` and `extra.eas.projectId` from [app.json](./app.json); they point at the maintainer's Expo project.
+
+Then start Metro as above and open the app.
+
 Open the example in a development build, or press `w` for web. The playground uses Expo Router (`router.push('/x')`, `/instagram`, `/lab`, `/navigation`, `/nested`).
 
 The home screen opens five demos:
