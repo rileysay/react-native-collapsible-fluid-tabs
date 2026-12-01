@@ -27,6 +27,10 @@ Use a realistic `estimatedHeaderHeight`. The container still uses the actual mea
 
 Set `containerStyle.backgroundColor` to your screen's background.
 
+## A list stutters as it slows down on iPhone
+
+On an iPhone with a 120 Hz display, Worklets 0.14 can leave a list moving on only every other frame as it comes to rest after a flick. Any screen where a worklet follows a list's scroll position is affected, and Fluid Tabs does that on every screen. See [the Worklets display link](/docs/guides/performance#the-worklets-display-link-on-promotion-iphones) for how to confirm it and how to fix it.
+
 ## Tab switching loses page state
 
 Changing tab names, order, or count remounts the pager. Keep tab identity stable. Updating a tab label, icon, badge, or content does not itself remount the pager; replacing a child component's type or key can still reset that child's state.
