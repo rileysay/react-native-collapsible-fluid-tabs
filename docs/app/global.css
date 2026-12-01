@@ -83,7 +83,7 @@ button, a { touch-action: manipulation; }
 .hero-meta { display: flex; gap: 18px; align-items: center; font-size: 11px; color: var(--muted); margin-top: 17px; }
 .hero-meta i { height: 10px; width: 1px; background: var(--line); }
 .npm-downloads { display: flex; align-items: baseline; gap: 4px; width: fit-content; margin-top: 12px; color: var(--muted); font-size: 11px; }
-.npm-downloads > span:first-child { color: var(--ink); font-variant-numeric: tabular-nums; }
+.npm-downloads .npm-count { color: var(--ink); font-variant-numeric: tabular-nums; }
 .npm-downloads-source { margin-left: 3px; }
 .npm-downloads:hover { color: var(--ink); }
 .hero-visual { --phone-width: calc(450px * .635); position: relative; min-width: 0; min-height: 635px; display: flex; align-items: center; justify-content: center; padding-bottom: 35px; isolation: isolate; }
