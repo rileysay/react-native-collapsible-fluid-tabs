@@ -145,11 +145,15 @@ export function rubberBand(
   raw: number,
   minX: number,
   maxX: number,
-  resistance: number = RUBBER_BAND_RESISTANCE
+  resistance?: number
 ): number {
   'worklet';
-  if (raw > maxX) return maxX + (raw - maxX) * resistance;
-  if (raw < minX) return minX + (raw - minX) * resistance;
+  // The fallback is read here, not as a default parameter: a worklet carries
+  // over the outside values its body uses, and on the UI thread a constant
+  // named only in a default parameter does not exist.
+  const r = resistance ?? RUBBER_BAND_RESISTANCE;
+  if (raw > maxX) return maxX + (raw - maxX) * r;
+  if (raw < minX) return minX + (raw - minX) * r;
   return raw;
 }
 
@@ -162,11 +166,13 @@ export function undoRubberBand(
   banded: number,
   minX: number,
   maxX: number,
-  resistance: number = RUBBER_BAND_RESISTANCE
+  resistance?: number
 ): number {
   'worklet';
-  if (banded > maxX) return maxX + (banded - maxX) / resistance;
-  if (banded < minX) return minX + (banded - minX) / resistance;
+  // Read here, not as a default parameter: see rubberBand.
+  const r = resistance ?? RUBBER_BAND_RESISTANCE;
+  if (banded > maxX) return maxX + (banded - maxX) / r;
+  if (banded < minX) return minX + (banded - minX) / r;
   return banded;
 }
 
