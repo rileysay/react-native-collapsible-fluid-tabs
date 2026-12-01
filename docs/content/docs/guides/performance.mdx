@@ -5,7 +5,16 @@ description: Build settings that keep paging and scrolling smooth, especially on
 
 Fluid Tabs runs its gestures and header motion in worklets on the UI thread. How soon each frame of that reaches the screen depends on three settings outside the library: Reanimated's static feature flags, one React Native feature flag, and the way Worklets drives its display link on iOS.
 
-None of them is a prop. All three are compiled into the native app, so each needs a new native build, and none can be changed in Expo Go.
+If something stutters, start from what you see:
+
+| What you see | Where to look |
+| --- | --- |
+| On a 120 Hz iPhone, a list moves in small jerks as it slows to a stop after a flick | [The Worklets display link](#the-worklets-display-link-on-promotion-iphones) |
+| The header, the tab pill or the row of pages runs a frame behind your finger or the list | [Synchronous prop updates](#synchronous-prop-updates) |
+| An animated size, such as the tab pill's width or a height in your header, jitters while a list scrolls | [Commit pausing](#commit-pausing), with [React Native's commit exhaustion flag](#react-natives-commit-exhaustion-flag) |
+| On iOS, a copy of your header is built inside every tab | [The header on iOS](#the-header-on-ios) |
+
+None of these settings is a prop. All three are compiled into the native app, so each needs a new native build, and none can be changed in Expo Go.
 
 | Setting | Where it lives | Platforms |
 | --- | --- | --- |
