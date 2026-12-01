@@ -237,12 +237,6 @@ export interface ContainerProps {
    */
   swipeDirectionRatio?: number;
   /**
-   * @deprecated Ignored. Direction recognition now uses the same ratio and
-   * distances during momentum as at rest. Use swipeDirectionRatio,
-   * swipeActivationDistance and swipeFailDistance to tune recognition.
-   */
-  momentumSwipeFailDistance?: number;
-  /**
    * Top area where the horizontal pager pan should not activate. `'auto'`
    * (default) follows the currently visible pinned header, safe-area inset,
    * collapsible header, and the tab bar when it is at the top. A number

@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "packageName": "react-native-collapsible-fluid-tabs",
   "sourceHashes": {
-    "src/types.ts": "f92d2d8915389dfa461fd9201d27284b0de1474b6d470dffb3fea0ffba9504a3",
+    "src/types.ts": "66dfd5aa38420d6721f76ec87164c75b0ef5aba64f9505711e4df10b3abc551d",
     "src/hooks.ts": "b2f473166d06de3b8e457f62a269ecedf9589ee243b3d25ce6a95c5b016441f4",
     "src/components/DefaultTabBar.tsx": "474b9c6cd905d3d70cffaaba6bc5c69bd7278cb35241c264e8b2a6c8a0cc18a8"
   },
@@ -425,13 +425,6 @@
           "type": "number",
           "description": "Required dominance of one axis over the other. Defaults to 1.4; values\nbelow 1 are clamped to 1. Ambiguous diagonals yield to scrolling after a\nthird more than the larger activation distance. Direction locks until\nrelease.",
           "deprecated": null
-        },
-        {
-          "name": "momentumSwipeFailDistance",
-          "optional": true,
-          "type": "number",
-          "description": "",
-          "deprecated": "Ignored. Direction recognition now uses the same ratio and\ndistances during momentum as at rest. Use swipeDirectionRatio,\nswipeActivationDistance and swipeFailDistance to tune recognition."
         },
         {
           "name": "swipeGestureTopInset",
