@@ -212,7 +212,6 @@ static BOOL CFTRecognizerHasActiveDrag(UIGestureRecognizer *_Nullable recognizer
   CFTPageRegistration *registration = [CFTPageRegistration new];
   registration.page = page;
   registration.scrollView = scrollView;
-  registration.index = index;
   _pages[@(index)] = registration;
   [self reconcile];
 }
@@ -230,7 +229,7 @@ static BOOL CFTRecognizerHasActiveDrag(UIGestureRecognizer *_Nullable recognizer
 
 - (void)hostRecognizersChanged
 {
-  if (!_tearingDown) [self scheduleReconcileAfterTouchDelivery];
+  [self scheduleReconcileAfterTouchDelivery];
 }
 
 // The first Gesture Handler Native gesture bound to the host. The hosted pan

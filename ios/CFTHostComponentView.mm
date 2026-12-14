@@ -49,7 +49,7 @@ using namespace facebook::react;
 - (void)updateProps:(const Props::Shared &)props oldProps:(const Props::Shared &)oldProps
 {
   const auto &newProps = *std::static_pointer_cast<const CollapsibleFluidTabsHostProps>(props);
-  _activePageIndex = MAX(0, (NSInteger)newProps.activePageIndex);
+  _activePageIndex = newProps.activePageIndex;
   _paging = newProps.paging;
   [super updateProps:props oldProps:oldProps];
 }
