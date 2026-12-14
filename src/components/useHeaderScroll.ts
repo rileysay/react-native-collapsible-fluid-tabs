@@ -26,7 +26,7 @@ type Options = {
   reduceMotionSV: SharedValue<boolean>;
 };
 
-/** Drives the list and header together for chrome drags and web mouse input. */
+/** Drives Android and web chrome drags, plus web mouse and wheel scrolling. */
 export function useHeaderScroll({
   activeIndex,
   listRefs,
@@ -62,12 +62,8 @@ export function useHeaderScroll({
   const drive = useCallback(
     (i: number, value: number) => {
       'worklet';
-      // Negative values are supplied only by iOS stretch-mode header drags.
-      const y =
-        Platform.OS === 'ios'
-          ? Math.min(maxOffset(), value)
-          : Math.max(0, Math.min(maxOffset(), value));
-      if (scrollToMountedRef(listRefs[i], listMounted[i], 0, y, false)) {
+      const y = Math.max(0, Math.min(maxOffset(), value));
+      if (scrollToMountedRef(listRefs[i], listMounted[i], y)) {
         perPageScrollY[i]!.value = y;
         if (!(usesCustomPullSV.value && y === 0 && scrollY.value < 0)) {
           scrollY.value = y;
@@ -85,22 +81,12 @@ export function useHeaderScroll({
     ]
   );
   const cancel = useCallback(
-    (commit = true, preserveBounce = false) => {
+    (commit = true) => {
       'worklet';
-      // A touch may still become a tap. Let the negative return finish until
-      // a real drag/navigation takes ownership, otherwise it can stick below zero.
-      if (
-        preserveBounce &&
-        Platform.OS === 'ios' &&
-        index.value >= 0 &&
-        offset.value < 0 &&
-        !dragging.value
-      )
-        return;
       generation.value += 1;
       cancelAnimation(offset);
       if (commit && index.value === activeIndex.value)
-        drive(index.value, Math.max(0, offset.value));
+        drive(index.value, offset.value);
       index.value = -1;
       dragging.value = false;
     },
@@ -134,7 +120,7 @@ export function useHeaderScroll({
     [activeIndex, canScroll, drive, index, offset]
   );
   const finish = useCallback(
-    (velocity: number, onSettled?: () => void) => {
+    (velocity: number) => {
       'worklet';
       if (index.value < 0 || index.value !== activeIndex.value) return;
       // Gesture release can arrive before the invalidation reaction. A disabled
@@ -144,34 +130,6 @@ export function useHeaderScroll({
         return;
       }
       dragging.value = false;
-      // Keep ownership throughout the return so late native scroll events cannot
-      // overwrite the mirrored header/list offset. Never fling a negative offset.
-      if (Platform.OS === 'ios' && offset.value < 0) {
-        const owner = index.value;
-        const token = generation.value;
-        if (reduceMotionSV.value) {
-          drive(owner, 0);
-          offset.value = 0;
-          cancel(false);
-          onSettled?.();
-          return;
-        }
-        offset.value = withTiming(0, { duration: 220 }, (finished) => {
-          if (
-            !finished ||
-            generation.value !== token ||
-            index.value !== owner ||
-            activeIndex.value !== owner ||
-            !canScroll()
-          )
-            return;
-          drive(owner, 0);
-          index.value = -1;
-          // Native RefreshControl may now take ownership of the content offset.
-          onSettled?.();
-        });
-        return;
-      }
       const limit = maxOffset();
       if (reduceMotionSV.value || Math.abs(velocity) < 20 || limit === 0) {
         cancel();

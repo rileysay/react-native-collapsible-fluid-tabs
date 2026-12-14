@@ -40,6 +40,13 @@ jest.mock('react-native-reanimated', () => {
     useSharedValue(initial: unknown) {
       return React.useRef({ value: initial }).current;
     },
+    useDerivedValue(worklet: () => unknown) {
+      return React.useRef({
+        get value() {
+          return worklet();
+        },
+      }).current;
+    },
     useAnimatedReaction(
       prepare: Reaction['prepare'],
       react: Reaction['react']
@@ -65,7 +72,10 @@ jest.mock('react-native-worklets', () => ({
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Options = Parameters<typeof useCustomPullGesture>[0];
+type Options = Omit<
+  Parameters<typeof useCustomPullGesture>[0],
+  'headerScroll' | 'headerScrollEnabled' | 'containsHeaderTouch'
+>;
 type PanConfig = NonNullable<Parameters<typeof usePanGesture>[0]>;
 type ActivateEvent = Parameters<NonNullable<PanConfig['onActivate']>>[0];
 type UpdateCallback = Extract<
@@ -103,13 +113,9 @@ function Probe({ value }: { value: Options }) {
   });
   const result = useCustomPullGesture({
     ...value,
-    ...(withHeader
-      ? {
-          headerScroll: driver,
-          headerScrollEnabled: true,
-          containsHeaderTouch: (y: number) => y >= 80 && y < 200,
-        }
-      : {}),
+    headerScroll: driver,
+    headerScrollEnabled: withHeader,
+    containsHeaderTouch: (y) => y >= 80 && y < 200,
   });
   useLayoutEffect(() => {
     // The mocked gesture hook returns its actual callback configuration.
@@ -475,6 +481,43 @@ describe('vertical drags starting on the header or tab bar', () => {
 });
 
 describe('custom pull ownership', () => {
+  it('follows the active list when header dragging is switched off', () => {
+    withHeader = true;
+    options.perPageScrollY[0]!.value = 40;
+    renderProbe();
+    expect(gesture.enabled).toBe(true);
+
+    withHeader = false;
+    renderProbe();
+    const enabled = gesture.enabled as SharedValue<boolean>;
+    expect(enabled.value).toBe(false);
+    options.activeIndex.value = 1;
+    flushReactions();
+    expect(enabled.value).toBe(true);
+    options.perPageScrollY[1]!.value = 80;
+    flushReactions();
+    expect(enabled.value).toBe(false);
+    options.perPageScrollY[1]!.value = 0;
+    flushReactions();
+    expect(enabled.value).toBe(true);
+  });
+
+  it('only enables content pulls at the top in custom refresh mode', () => {
+    options.usesCustomPullSV.value = false;
+    renderProbe();
+    const enabled = gesture.enabled as SharedValue<boolean>;
+    expect(enabled.value).toBe(false);
+
+    options.usesCustomPullSV.value = true;
+    options.perPageScrollY[0]!.value = 0.5;
+    flushReactions();
+    expect(enabled.value).toBe(true);
+
+    options.perPageScrollY[0]!.value = 20;
+    flushReactions();
+    expect(enabled.value).toBe(false);
+  });
+
   it.each(['page', 'mode'] as const)(
     'ignores updates and release after %s changes before reactions run',
     (change) => {

@@ -95,7 +95,7 @@ import { useDirectionalPan } from './useDirectionalPan';
 import { useHeaderScroll, type HeaderScroll } from './useHeaderScroll';
 import { useWebContentDrag } from './useWebContentDrag';
 import { useWebWheelScroll } from './useWebWheelScroll';
-import { scrollToMountedRef, stopScrollAtOffset } from '../utils/scrollRef';
+import { scrollToMountedRef } from '../utils/scrollRef';
 import {
   INITIAL_SCROLL_METRICS,
   type ListScrollMetrics,
@@ -418,7 +418,7 @@ function usePagerListState({
           pendingOffset,
           Math.max(0, metrics.contentHeight - metrics.viewportHeight)
         );
-        if (!scrollToMountedRef(ref, listMounted[i], 0, target, false)) return;
+        if (!scrollToMountedRef(ref, listMounted[i], target)) return;
         perPageScrollY[i]!.value = target;
         if (activeIndex.value === i) scrollY.value = target;
         pendingScrollY[i]!.value = null;
@@ -432,7 +432,7 @@ function usePagerListState({
       (target) => {
         'worklet';
         if (target == null) return;
-        scrollToMountedRef(ref, listMounted[i], 0, target, false);
+        scrollToMountedRef(ref, listMounted[i], target);
       }
     );
     /* eslint-enable react-hooks/rules-of-hooks */
@@ -454,15 +454,12 @@ function usePagerListState({
       const pending = pendingScrollY[index]!;
       const applied =
         pending.value === null &&
-        (stopMomentum
-          ? stopScrollAtOffset(listRefs[index], listMounted[index], target)
-          : scrollToMountedRef(
-              listRefs[index],
-              listMounted[index],
-              0,
-              target,
-              false
-            ));
+        scrollToMountedRef(
+          listRefs[index],
+          listMounted[index],
+          target,
+          stopMomentum
+        );
       if (!applied) {
         pending.value = target;
       }
@@ -492,7 +489,7 @@ function usePagerListState({
         currentOffset
       )
     );
-    if (stopScrollAtOffset(ref, listMounted[i], target)) {
+    if (scrollToMountedRef(ref, listMounted[i], target, true)) {
       y.value = target;
       scrollY.value = target;
     }
@@ -519,7 +516,7 @@ function usePagerListState({
     const ref = listRefs[i];
     const y = perPageScrollY[i];
     const target = Math.max(0, scrollToTopOffset.value);
-    if (ref && y && scrollToMountedRef(ref, listMounted[i], 0, target, false)) {
+    if (ref && y && scrollToMountedRef(ref, listMounted[i], target)) {
       y.value = target;
       if (activeIndex.value === i) scrollY.value = target;
     }
@@ -928,7 +925,7 @@ function usePagerGestures({
         hitSlop: pagerPanHitSlop,
         onTouchesDown: (e) => {
           'worklet';
-          headerScroll.cancel(true, true);
+          headerScroll.cancel();
           if (swipeGestureTopInset === 'auto' && !isPanning.value) {
             // Qualify the start against the visible chrome on UI. A static hitSlop
             // based on expanded height wrongly excludes list content after collapse.
@@ -1006,7 +1003,7 @@ function usePagerGestures({
             const ref = listRefs[i];
             const y = perPageScrollY[i];
             if (ref && y && y.value > 0) {
-              stopScrollAtOffset(ref, listMounted[i], y.value);
+              scrollToMountedRef(ref, listMounted[i], y.value, true);
             }
           }
         },
@@ -1274,7 +1271,7 @@ function usePagerGestures({
           : (panGestureWaitRef as unknown as typeof pagerPanGesture),
       onTouchesDown: () => {
         'worklet';
-        headerScroll.cancel(true, true);
+        headerScroll.cancel();
       },
     }),
     // By the outer pagers' handler tags, which stay the same, not by their
@@ -1322,7 +1319,6 @@ function usePagerGestures({
   );
 
   const customPullPan = useCustomPullGesture({
-    nativeHeaderPull: Platform.OS === 'ios' && pullDownBehavior === 'stretch',
     directionConfig,
     headerScroll,
     // On iOS a drag on the chrome is already the list's own: the chrome is in
@@ -1891,7 +1887,7 @@ function useTabNavigation({
       const ref = listRefs[i];
       const y = perPageScrollY[i];
       if (!ref || !y || !listMounted[i]?.value) return;
-      scrollToMountedRef(ref, listMounted[i], 0, y.value, false);
+      scrollToMountedRef(ref, listMounted[i], y.value);
       cancelAnimation(scrollToTopOffset);
       cancelAnimation(scrollY);
       const currentY = Math.max(0, y.value);
@@ -1900,7 +1896,7 @@ function useTabNavigation({
         scrollToTopOffset.value = 0;
         y.value = 0;
         if (activeIndex.value === i) scrollY.value = 0;
-        scrollToMountedRef(ref, listMounted[i], 0, 0, false);
+        scrollToMountedRef(ref, listMounted[i], 0);
         scrollToTopIndex.value = -1;
         return;
       }
@@ -1914,7 +1910,7 @@ function useTabNavigation({
         if (!finished || scrollToTopIndex.value !== i) return;
         y.value = 0;
         if (activeIndex.value === i) scrollY.value = 0;
-        scrollToMountedRef(ref, listMounted[i], 0, 0, false);
+        scrollToMountedRef(ref, listMounted[i], 0);
         scrollToTopIndex.value = -1;
       });
       if (activeIndex.value === i) {

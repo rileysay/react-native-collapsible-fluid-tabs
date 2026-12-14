@@ -5,7 +5,7 @@ import {
 } from 'react-native-reanimated';
 
 import { scrollToMountedRef, setScrollRef } from '../scrollRef';
-jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 jest.mock('react-native-reanimated', () => ({ scrollTo: jest.fn() }));
 
 describe('scrollToMountedRef', () => {
@@ -17,15 +17,31 @@ describe('scrollToMountedRef', () => {
     const ref = { value: 42 } as unknown as AnimatedRef<any>;
     const mounted = { value: true } as SharedValue<boolean>;
 
-    expect(scrollToMountedRef(ref, mounted, 0, 120, false)).toBe(true);
+    expect(scrollToMountedRef(ref, mounted, 120)).toBe(true);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
     expect(scrollTo).toHaveBeenCalledWith(ref, 0, 120, false);
+  });
+
+  it.each([
+    [0, 1],
+    [0.5, 0],
+    [120, 119],
+  ])('interrupts iOS momentum and returns to offset %s', (offset, nudge) => {
+    const ref = { value: 42 } as unknown as AnimatedRef<any>;
+    const mounted = { value: true } as SharedValue<boolean>;
+
+    expect(scrollToMountedRef(ref, mounted, offset, true)).toBe(true);
+    expect(jest.mocked(scrollTo).mock.calls).toEqual([
+      [ref, 0, nudge, false],
+      [ref, 0, offset, false],
+    ]);
   });
 
   it('scrolls with a callable UI ref from earlier Reanimated versions', () => {
     const ref = jest.fn() as unknown as AnimatedRef<any>;
     const mounted = { value: true } as SharedValue<boolean>;
 
-    expect(scrollToMountedRef(ref, mounted, 0, 120, false)).toBe(true);
+    expect(scrollToMountedRef(ref, mounted, 120)).toBe(true);
     expect(scrollTo).toHaveBeenCalledWith(ref, 0, 120, false);
   });
 
@@ -33,7 +49,8 @@ describe('scrollToMountedRef', () => {
     const ref = { value: 42 } as unknown as AnimatedRef<any>;
     const mounted = { value: false } as SharedValue<boolean>;
 
-    expect(scrollToMountedRef(ref, mounted, 0, 120, false)).toBe(false);
+    expect(scrollToMountedRef(ref, mounted, 120)).toBe(false);
+    expect(scrollToMountedRef(ref, mounted, 120, true)).toBe(false);
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
