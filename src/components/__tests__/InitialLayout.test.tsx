@@ -33,14 +33,20 @@ jest.mock('react-native-reanimated', () => ({
 const TOP_INSET = 40;
 let layout: ReturnType<typeof useInitialLayout>;
 
-/** A container with nothing above its lists but the top inset, starting on page 0. */
-function Harness({ listOnPage }: { listOnPage: number | null }) {
+/** A container with nothing above its lists but the top inset. */
+function Harness({
+  listOnPage,
+  initialIndex,
+}: {
+  listOnPage: number | null;
+  initialIndex: number;
+}) {
   layout = useInitialLayout({
     hasHeader: false,
     hasPinnedHeader: false,
     topInset: TOP_INSET,
     tabBarHeight: 0,
-    initialIndex: 0,
+    initialIndex,
   });
   return (
     <InitialLayoutContext.Provider value={layout.spacers}>
@@ -56,8 +62,10 @@ function Harness({ listOnPage }: { listOnPage: number | null }) {
 let root: Root;
 let host: HTMLDivElement;
 
-function render(listOnPage: number | null) {
-  act(() => root.render(<Harness listOnPage={listOnPage} />));
+function render(listOnPage: number | null, initialIndex = 0) {
+  act(() =>
+    root.render(<Harness listOnPage={listOnPage} initialIndex={initialIndex} />)
+  );
 }
 function measureContainer() {
   act(() => layout.recordViewport(390, 800));
@@ -124,6 +132,19 @@ describe('useInitialLayout', () => {
     frames(3);
     expect(layout.ready).toBe(false);
 
+    layOutSpacer(TOP_INSET);
+    expect(layout.ready).toBe(true);
+  });
+
+  it('waits for a newly selected lazy list if the page changes before reveal', () => {
+    render(0);
+    measureContainer();
+    frames(3);
+    expect(layout.ready).toBe(false);
+
+    render(1, 1);
+    frames(2);
+    expect(layout.ready).toBe(false);
     layOutSpacer(TOP_INSET);
     expect(layout.ready).toBe(true);
   });
