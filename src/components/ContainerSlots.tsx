@@ -18,6 +18,7 @@ import { TabIndexContext, useTabsContext } from '../context';
 import type { ExtractedTab } from '../utils/children';
 import { PULL_HOLD_OFFSET, type RefreshTabState } from '../utils/refresh';
 import { NativeChromeContext, type ChromeValue } from './NativeChrome';
+import { useSingleHeader } from './SingleHeader';
 import type { usePagerGestures } from './usePagerGestures';
 
 const IS_WEB = Platform.OS === 'web';
@@ -113,8 +114,15 @@ export function CollapsibleHeaderSlot({
 
 /** The slot for a tab bar at the top, over the pages with the rest of the chrome. */
 export function TopTabBarSlot({ children }: { children: ReactNode }) {
+  // CFTScrollCoordinator recognizes the slot even for custom renderTabBar
+  // children, whose position can change while the list is decelerating.
+  const hosted = useSingleHeader();
   return (
-    <View style={styles.tabBarSlot} pointerEvents="box-none">
+    <View
+      nativeID={hosted ? 'CFTTopTabBar' : undefined}
+      style={styles.tabBarSlot}
+      pointerEvents="box-none"
+    >
       {children}
     </View>
   );

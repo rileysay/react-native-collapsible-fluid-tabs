@@ -386,12 +386,9 @@ static BOOL CFTRecognizerHasActiveDrag(UIGestureRecognizer *_Nullable recognizer
   });
 }
 
-// A view laid over the owner's page rather than in its list, such as a
-// floating button: under the host child that holds the owner's Page (the
-// pager), but outside that Page. The header and a top tab bar are other host
-// children, and a touch on them scrolls the list as usual. A bottom tab bar
-// is drawn outside the host.
-- (BOOL)isPageOverlayView:(UIView *)view
+// A stationary tap on a floating control or the top tab bar should reach
+// the control even while the list is gliding. The gate releases drags.
+- (BOOL)isTapProtectedView:(UIView *)view
 {
   UIView *host = _host;
   UIView *page = _ownerPage;
@@ -405,7 +402,17 @@ static BOOL CFTRecognizerHasActiveDrag(UIGestureRecognizer *_Nullable recognizer
     if (!ancestor) return NO;
     if ([ancestor isKindOfClass:RCTViewComponentView.class]) pager = ancestor;
   }
-  return pager != nil && [view isDescendantOfView:pager];
+  // Floating controls are inside the pager but outside the list's Page.
+  // The top bar is a sibling of the pager. Follow the actual hit view up
+  // to its slot so animated and custom bars need no coordinate estimates.
+  for (UIView *ancestor = view; ancestor && ancestor != host; ancestor = ancestor.superview) {
+    if (ancestor == pager) return YES;
+    if ([ancestor isKindOfClass:RCTViewComponentView.class] &&
+        [((RCTViewComponentView *)ancestor).nativeId isEqualToString:@"CFTTopTabBar"]) {
+      return YES;
+    }
+  }
+  return NO;
 }
 
 // A tap on a control laid over the page has just landed. UIKit may have
@@ -440,7 +447,7 @@ static BOOL CFTRecognizerHasActiveDrag(UIGestureRecognizer *_Nullable recognizer
     // A later finger is seen too, so that the gate fails and gives the list
     // back.
     if (_overlayGate.numberOfTouches > 0) return YES;
-    return !ownershipPending && [self isPageOverlayView:touch.view];
+    return !ownershipPending && [self isTapProtectedView:touch.view];
   }
   if (recognizer != _pagingGate) return NO;
   return ownershipPending && ![touch.view isDescendantOfView:owner];

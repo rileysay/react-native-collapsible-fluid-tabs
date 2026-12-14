@@ -3,7 +3,7 @@
 
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useAnimatedStyle } from 'react-native-reanimated';
 
 import { useTabsContext } from '../../context';
@@ -17,7 +17,7 @@ jest.mock('react-native', () => ({
   // are read as the file loads, on iOS, so only what reads the platform as it
   // draws, such as whether the native header is used, follows a change.
   Platform: { OS: 'ios' },
-  View: ({ children }: { children?: ReactNode }) => children,
+  View: jest.fn(({ children }: { children?: ReactNode }) => children),
   ScrollView: ({ children }: { children?: ReactNode }) => children,
   ActivityIndicator: () => null,
   StyleSheet: { create: (styles: unknown) => styles },
@@ -241,6 +241,29 @@ it('draws one header and tab bar in the native host when asked', () => {
   mount(true);
   expectOneHeaderInHost();
 });
+
+it.each([
+  { native: true, position: 'top', protectedBar: true },
+  { native: false, position: 'top', protectedBar: false },
+  { native: true, position: 'bottom', protectedBar: false },
+] as const)(
+  'marks the $position tab bar for the iOS tap gate only in the shared header (native=$native)',
+  ({ native, position, protectedBar }) => {
+    mount(native, position);
+    const tagged = jest
+      .mocked(View)
+      .mock.calls.map(([props]) => props)
+      .filter((props) => props.nativeID === 'CFTTopTabBar');
+    if (!protectedBar) {
+      expect(tagged).toHaveLength(0);
+      return;
+    }
+    expect(tagged.at(-1)).toMatchObject({
+      pointerEvents: 'box-none',
+      children: { props: { 'data-kind': 'tab-bar' } },
+    });
+  }
+);
 
 it('draws them inside every page when the prop is false', () => {
   mount(false);

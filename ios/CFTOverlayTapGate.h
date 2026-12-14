@@ -3,8 +3,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 // Holds the hosted list's pan and the host's Native gesture back for a touch
-// that starts on a control laid over a page, outside its list, such as a
-// floating button. On a plain screen such a control is a sibling of the list,
+// that starts on the top tab bar or a floating control outside the list.
+// On a plain screen such a control is a sibling of the list,
 // so the list's pan never sees the touch. Here the pan sits on the host, above
 // the control, and a list still gliding would take a still tap as catching
 // its glide, cancelling the press.
