@@ -63,7 +63,6 @@ import {
   collapseTranslateY,
   getHeaderCollapseRange,
   getHeaderScrollOffset,
-  hasPageToward,
   releaseTravel,
   resolveSnapIndex,
   rubberBand,
@@ -101,6 +100,8 @@ import {
   INITIAL_SCROLL_METRICS,
   type ListScrollMetrics,
 } from '../utils/scrollMetrics';
+import { DEFAULT_SPRING, fitSettleSpring } from '../utils/settleSpring';
+import { usePagerHandOff } from './usePagerHandOff';
 
 const DEFAULT_TAB_BAR_HEIGHT = 56;
 // Whether a container asks for the single native header on iOS when the app
@@ -123,107 +124,12 @@ const EDGE_SWIPE_MARGIN = 20;
 const IS_ANDROID = Platform.OS === 'android';
 const NEEDS_EXPLICIT_GRAB_STOP = IS_WEB;
 
-// Android `stretch` pull-to-refresh: Android lists have no native bounce, so
-// the Container drives the pull itself — a pan that only engages when the
-// active list sits at its top writes negative values into scrollY (the same
-// signal iOS overscroll produces), the chrome's existing stretch math rides
-// down, and a custom indicator is revealed under the pinned bar. Distances
-// are dp of *pull* (finger travel × resistance).
-const DEFAULT_SPRING: Required<NonNullable<ContainerProps['springConfig']>> = {
-  damping: 30,
-  stiffness: 200,
-  mass: 1,
-  overshootClamping: true,
-};
-
-// The settle after a swipe, fitted to how the page was let go. The spring
-// above, taking over from a fast flick with little of the way left, brakes
-// hardest in the very first frame, just after the finger was still speeding
-// the page up, and some flicks it stops dead at the end. A critically damped
-// spring whose frequency is 2 × speed / distance left takes the page over at
-// the finger's speed without braking, slows it smoothly and never passes where
-// it stops. It is never softer than the spring above, so a slow release moves
-// as before. It is never stiffer than MAX_SETTLE_OMEGA, which only touches
-// settles over in two to four frames anyway, as a bound on a glitch in the
-// reported speed.
-//
-// Reanimated ends a spring once its energy is a set share of what it started
-// with, which for a settle across the page leaves it running, out of sight,
-// for up to most of a second after the page looks still. While it runs the
-// pager counts as paging. So the share is set to end it once the page is
-// within SETTLE_DONE_WITHIN of where it stops, the last of that a step too
-// small to see.
-//
-// A spring set by duration, or one that bounces, is used as given.
-const MAX_SETTLE_OMEGA = 120;
-const SETTLE_DONE_WITHIN = 0.1;
 // How near the page it is settling on a page counts as there already: a finger
 // landing on it does not stop it (see onTouchesDown), and a swipe takes it as
 // one at rest (see onActivate). Stopping a page this close and letting it go
 // again showed as a hitch of a point or two after each short drag that sprang
 // back.
 const SETTLED_WITHIN = 4;
-
-type PagerSpring = Required<NonNullable<ContainerProps['springConfig']>>;
-type SettleSpring = PagerSpring & { energyThreshold?: number };
-
-/**
- * The spring for one settle. `distance` is how far the page has to go to where
- * it stops (target minus position) and `velocity` how fast it was let go, in
- * points per second, both along translateX.
- */
-function fitSettleSpring(
-  spring: PagerSpring,
-  distance: number,
-  velocity: number
-): SettleSpring {
-  'worklet';
-  // springConfig's type offers neither of these, but withSpring takes both,
-  // and nothing stops a caller passing them through.
-  const { duration, dampingRatio } = spring as {
-    duration?: number;
-    dampingRatio?: number;
-  };
-  if (duration || dampingRatio) return spring;
-  const mass = spring.mass ?? 1;
-  const omega0 = Math.sqrt(spring.stiffness / mass);
-  if (!(spring.damping >= 2 * omega0 * mass)) return spring;
-  let fitted = spring;
-  // Speed pointing away from where the page settles is dropped by Reanimated,
-  // so only speed toward it is fitted to.
-  if (distance * velocity > 0) {
-    const omega = Math.min(
-      Math.max((2 * Math.abs(velocity)) / Math.abs(distance), omega0),
-      MAX_SETTLE_OMEGA
-    );
-    if (omega > omega0) {
-      fitted = {
-        ...spring,
-        mass: 1,
-        stiffness: omega * omega,
-        // Reanimated runs any damping ratio of 1 or more with one formula, in
-        // which only the frequency counts. A hair over 1 keeps rounding from
-        // tipping it into the formula that bounces.
-        damping: 2.002 * omega,
-      };
-    }
-  }
-  // The energy Reanimated starts from, with the same speed it is given, and
-  // the energy of a page at rest SETTLE_DONE_WITHIN short of where it stops.
-  // Reanimated ends the spring once what is left, in moving and in distance
-  // together, is no more than that, so the page is then within that distance.
-  const k = fitted.stiffness;
-  const m = fitted.mass ?? 1;
-  const start = 0.5 * k * distance * distance + 0.5 * m * velocity * velocity;
-  if (!(start > 0)) return fitted;
-  return {
-    ...fitted,
-    energyThreshold: Math.max(
-      6e-9,
-      (0.5 * k * SETTLE_DONE_WITHIN * SETTLE_DONE_WITHIN) / start
-    ),
-  };
-}
 
 // Timed (non-spring) snap used for programmatic tab changes (tap / imperative
 // setIndex): a base duration plus a per-page increment, so jumping across more
@@ -707,155 +613,6 @@ function alongside(pans: PagerPan[]) {
   return (gestures.length === 1
     ? gestures[0]
     : gestures) as unknown as PanConfig['simultaneousWith'];
-}
-
-/**
- * Which sideways swipes this pager takes when pagers are nested, one in a
- * page of another. Each pager that sees a touch asks once the touch is seen
- * to be a sideways swipe, and no more than one of them says yes.
- *
- * A pager takes a swipe when no pager in one of its own pages takes it and
- * its canSwipe, if it has one, allows it. A pager that sits in a page of
- * another takes it only when all of these hold as well:
- *
- * - The finger came down on it: `sawTouch` is true while its pan has a touch
- *   that it has not turned down (see the pan's onTouchesDown).
- * - The pager it sits in is on that page, or on its way to it, and so on
- *   outwards. This goes by where each pager is heading, not by whether it has
- *   stopped moving. A pager goes on settling for a while after it is let go,
- *   and a second swipe made in that time is meant for the page arriving.
- * - It has a tab that way, or no pager it sits in has a page that way either.
- *   So a swipe back from its first tab, or on from its last, goes to the
- *   pager around it when that one can move, and otherwise stays here, where
- *   the page stretches past its end as it does in a pager on its own.
- *
- * What a pager turns down is left to the pager it sits in, which takes it by
- * the same rule. A pager learns of the pagers in its pages as they register
- * with it, and each of those answers for the pagers in its own pages too.
- */
-function usePagerHandOff({
-  parentContext,
-  pageIndex,
-  tabCount,
-  activeIndex,
-  isPanning,
-  swipeEnabled,
-  canSwipe,
-}: {
-  parentContext: InternalTabsContextValue | null;
-  pageIndex: number;
-  tabCount: number;
-  activeIndex: SharedValue<number>;
-  isPanning: SharedValue<boolean>;
-  swipeEnabled: boolean;
-  canSwipe: ContainerProps['canSwipe'];
-}) {
-  // Kept as state because the worklets below are made anew from it, and the
-  // pan with them. It changes when a pager in a page mounts or goes, or is
-  // given a new canSwipe.
-  const [nestedPagers, setNestedPagers] = useState<TakesSwipe[]>([]);
-  const registerNestedPager = useCallback((takesSwipe: TakesSwipe) => {
-    setNestedPagers((current) => [...current, takesSwipe]);
-    return () =>
-      setNestedPagers((current) =>
-        current.filter((other) => other !== takesSwipe)
-      );
-  }, []);
-
-  const sawTouch = useSharedValue(false);
-  const parentHeadsToPage = parentContext?.headsToPage;
-  const parentCanMoveToward = parentContext?.canMoveToward;
-
-  const headsToPage = useCallback(
-    (index: number) => {
-      'worklet';
-      return (
-        activeIndex.value === index &&
-        (!parentHeadsToPage || parentHeadsToPage(pageIndex))
-      );
-    },
-    [activeIndex, parentHeadsToPage, pageIndex]
-  );
-  // A pager whose swipes are turned off has no page a swipe could go to.
-  const canMoveToward = useCallback(
-    (translationX: number) => {
-      'worklet';
-      return (
-        (swipeEnabled &&
-          hasPageToward(activeIndex.value, tabCount, translationX)) ||
-        (!!parentCanMoveToward && parentCanMoveToward(translationX))
-      );
-    },
-    [swipeEnabled, activeIndex, tabCount, parentCanMoveToward]
-  );
-
-  const nestedTakeSwipe = useCallback(
-    (swipe: SwipeAttempt) => {
-      'worklet';
-      for (let i = 0; i < nestedPagers.length; i++) {
-        if (nestedPagers[i]!(swipe)) return true;
-      }
-      return false;
-    },
-    [nestedPagers]
-  );
-  // The rest of the rule: what this pager takes of the swipes the pagers in
-  // its pages leave it.
-  const takesOwnSwipe = useCallback(
-    (swipe: SwipeAttempt) => {
-      'worklet';
-      if (parentHeadsToPage && parentCanMoveToward) {
-        if (!sawTouch.value || !parentHeadsToPage(pageIndex)) return false;
-        if (
-          !hasPageToward(activeIndex.value, tabCount, swipe.translationX) &&
-          parentCanMoveToward(swipe.translationX)
-        ) {
-          return false;
-        }
-      }
-      return !canSwipe || canSwipe(swipe);
-    },
-    [
-      parentHeadsToPage,
-      parentCanMoveToward,
-      sawTouch,
-      pageIndex,
-      activeIndex,
-      tabCount,
-      canSwipe,
-    ]
-  );
-  const takesSwipe = useCallback(
-    (swipe: SwipeAttempt) => {
-      'worklet';
-      return !nestedTakeSwipe(swipe) && takesOwnSwipe(swipe);
-    },
-    [nestedTakeSwipe, takesOwnSwipe]
-  );
-  // What the pager this one sits in is told: whether the swipe is taken here
-  // or further in. One already moving a swipe has taken it, whatever the rule
-  // makes of the touch by the time the outer pager comes to ask.
-  const takesSwipeWithin = useCallback(
-    (swipe: SwipeAttempt) => {
-      'worklet';
-      return isPanning.value || nestedTakeSwipe(swipe) || takesOwnSwipe(swipe);
-    },
-    [isPanning, nestedTakeSwipe, takesOwnSwipe]
-  );
-  const registerWithParent = parentContext?.registerNestedPager;
-  useLayoutEffect(
-    () => registerWithParent?.(takesSwipeWithin),
-    [registerWithParent, takesSwipeWithin]
-  );
-
-  return {
-    sawTouch,
-    takesSwipe,
-    takesSwipeWithin,
-    registerNestedPager,
-    headsToPage,
-    canMoveToward,
-  };
 }
 
 function usePagerGestures({
