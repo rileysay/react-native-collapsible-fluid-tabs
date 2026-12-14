@@ -117,7 +117,7 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
   // Nullable on purpose: the default bar can be rendered through a custom
   // renderTabBar wrapper, but the pull relation only exists inside a
   // Tabs.Container.
-  const pullPanGesture = React.useContext(TabsContext)?.pullPanGesture;
+  const tabBarTapConfig = React.useContext(TabsContext)?.tabBarTapConfig;
   const palette = { ...DEFAULT_COLORS, ...colors };
   const topOffset = pinnedHeaderHeight + topInset;
   const stretch = pullDownBehavior === 'stretch';
@@ -178,7 +178,7 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
     selectedIndex,
     onTabPress,
     colors: palette,
-    pullPanGesture,
+    tabBarTapConfig,
   };
 
   return (
@@ -278,7 +278,7 @@ function ScrollableBar({
   containerWidth,
   ...buttons
 }: BarProps & Pick<TabBarRenderProps, 'activeIndex'>) {
-  const { tabs, pagerOffset, colors, pullPanGesture } = buttons;
+  const { tabs, pagerOffset, colors, tabBarTapConfig } = buttons;
   const tabCount = tabs.length;
   const scrollRef = useAnimatedRef<ScrollView>();
   const reduceMotion = useReducedMotion();
@@ -340,7 +340,7 @@ function ScrollableBar({
     <AnimatedScrollView
       ref={scrollRef}
       horizontal
-      requireToFail={pullPanGesture}
+      requireToFail={tabBarTapConfig?.requireToFail}
       showsHorizontalScrollIndicator={false}
       accessibilityRole="tablist"
       style={[

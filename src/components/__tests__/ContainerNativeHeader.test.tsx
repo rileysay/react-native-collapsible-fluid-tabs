@@ -4,6 +4,7 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Platform, View } from 'react-native';
+import { useTapGesture } from 'react-native-gesture-handler';
 import { useAnimatedStyle } from 'react-native-reanimated';
 
 import { useTabsContext } from '../../context';
@@ -18,6 +19,7 @@ jest.mock('react-native', () => ({
   // draws, such as whether the native header is used, follows a change.
   Platform: { OS: 'ios' },
   View: jest.fn(({ children }: { children?: ReactNode }) => children),
+  Text: ({ children }: { children?: ReactNode }) => children,
   ScrollView: ({ children }: { children?: ReactNode }) => children,
   ActivityIndicator: () => null,
   StyleSheet: { create: (styles: unknown) => styles },
@@ -40,6 +42,9 @@ jest.mock('react-native-gesture-handler', () => {
     },
     InterceptingGestureDetector: ({ children }: { children?: ReactNode }) =>
       children,
+    VirtualGestureDetector: ({ children }: { children?: ReactNode }) =>
+      children,
+    useTapGesture: jest.fn((config: object) => config),
     usePanGesture: (config: object) => ({ ...config, handlerTag: 1 }),
     GestureStateManager: { fail: jest.fn(), activate: jest.fn() },
     // A new object for every gesture, with the config it was given.
@@ -121,7 +126,8 @@ function ContextProbe() {
  */
 function mount(
   nativeHeaderScroll?: boolean,
-  tabBarPosition?: 'top' | 'bottom'
+  tabBarPosition?: 'top' | 'bottom',
+  defaultBar = false
 ) {
   act(() => {
     root.render(
@@ -129,7 +135,9 @@ function mount(
         nativeHeaderScroll={nativeHeaderScroll}
         tabBarPosition={tabBarPosition}
         renderHeader={() => <span data-kind="header" />}
-        renderTabBar={() => <span data-kind="tab-bar" />}
+        renderTabBar={
+          defaultBar ? undefined : () => <span data-kind="tab-bar" />
+        }
       >
         {['feed', 'grid'].map((name) => (
           <Tab key={name} name={name}>
@@ -262,6 +270,29 @@ it.each([
       pointerEvents: 'box-none',
       children: { props: { 'data-kind': 'tab-bar' } },
     });
+  }
+);
+
+it.each([
+  { native: true, position: 'top' },
+  { native: false, position: 'top' },
+  { native: true, position: 'bottom' },
+] as const)(
+  'keeps $position button taps alongside momentum only in the shared header (native=$native)',
+  ({ native, position }) => {
+    mount(native, position, true);
+    const taps = jest.mocked(useTapGesture).mock.calls;
+    expect(taps.length).toBeGreaterThanOrEqual(2);
+    for (const [config] of taps) {
+      expect(config?.requireToFail).toBe(context.pullPanGesture);
+      if (native && position === 'top') {
+        expect(config?.simultaneousWith).toBe(context.hostNativeGesture);
+        expect(config?.maxDistance).toBe(10);
+      } else {
+        expect(config?.simultaneousWith).toBeUndefined();
+        expect(config?.maxDistance).toBeUndefined();
+      }
+    }
   }
 );
 

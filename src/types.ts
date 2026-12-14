@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
+import type { NativeGesture, PanGesture } from 'react-native-gesture-handler';
 import type {
   AnimatedRef,
   DerivedValue,
@@ -194,7 +195,10 @@ export interface ContainerProps {
    */
   animateTabPress?: boolean;
   /**
-   * Custom tab bar; omit for the default pill bar, or return null to hide it.
+   * Omit this prop for the default pill bar, or return null to hide it.
+   * In a custom bar component, spread `useTabsContext().tabBarTapConfig`
+   * into each button's `useTapGesture` options to keep taps responsive
+   * during iOS momentum scrolling and let vertical drags scroll the list.
    * Set tabBarHeight to 0 to remove its reserved space. With
    * `tabBarPosition="bottom"` it is rendered in a slot pinned to the bottom
    * edge, where it can fill the width or float: `bottomInset` in its props is
@@ -438,6 +442,12 @@ export interface InternalTabsContextValue {
   /** Vertical chrome scrolling and Android stretched pull. Tab-bar taps wait
    * for it to fail so a drag cannot also select a tab on release. */
   pullPanGesture: any;
+  /** Spread into useTapGesture for buttons in a custom tab bar. */
+  tabBarTapConfig: {
+    requireToFail: PanGesture;
+    simultaneousWith?: NativeGesture;
+    maxDistance?: number;
+  };
   pullDownBehavior: PullDownBehavior;
   usesCustomPullSV: SharedValue<boolean>;
   /**

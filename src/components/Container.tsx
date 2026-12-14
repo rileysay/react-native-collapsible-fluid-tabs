@@ -245,6 +245,15 @@ function ContainerImpl(props: ContainerImplProps) {
       listNativeGestures,
       hostNativeGesture,
       pullPanGesture,
+      // On iOS a gliding list can claim the touch as soon as it lands on
+      // the shared header. Let the tap survive that pan, but reject drags
+      // at the same distance as CFTOverlayTapGate.
+      tabBarTapConfig: {
+        requireToFail: pullPanGesture,
+        ...(props.nativeHeaderScroll && tabBarPosition === 'top'
+          ? { simultaneousWith: hostNativeGesture, maxDistance: 10 }
+          : {}),
+      },
       pagerPanGesture,
       pagerPans,
       registerNestedPager,
@@ -266,6 +275,7 @@ function ContainerImpl(props: ContainerImplProps) {
       resolvedPinnedHeaderHeight,
       measuredHeaderHeight,
       topTabBarHeight,
+      tabBarPosition,
       topInset,
       effectiveMinHeaderHeight,
       bottomInset,

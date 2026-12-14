@@ -201,17 +201,17 @@ function ProfileTab({
   children?: ReactNode;
   onTabPress: (index: number) => void;
 }) {
-  const { pullPanGesture } = useTabsContext();
+  const { tabBarTapConfig } = useTabsContext();
   const tap = useTapGesture(
     useMemo(
       () => ({
-        requireToFail: pullPanGesture,
+        ...tabBarTapConfig,
         onActivate: () => {
           'worklet';
           scheduleOnRN(onTabPress, index);
         },
       }),
-      [index, onTabPress, pullPanGesture]
+      [index, onTabPress, tabBarTapConfig]
     )
   );
   return (

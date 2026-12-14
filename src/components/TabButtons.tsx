@@ -10,7 +10,6 @@ import {
   GestureDetector,
   VirtualGestureDetector,
   useTapGesture,
-  type PanGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
@@ -19,7 +18,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import type { TabBarRenderProps, TabConfig } from '../types';
+import type {
+  InternalTabsContextValue,
+  TabBarRenderProps,
+  TabConfig,
+} from '../types';
 import type { DefaultTabBarColors } from './DefaultTabBar';
 
 // Tab labels fade from fully opaque (active) to TAB_INACTIVE_OPACITY as the page
@@ -35,7 +38,7 @@ export type TabButtonsProps = Pick<
 > & {
   selectedIndex: number;
   colors: Required<DefaultTabBarColors>;
-  pullPanGesture?: PanGesture;
+  tabBarTapConfig?: InternalTabsContextValue['tabBarTapConfig'];
   /** The scrollable bar measures each button at its natural width. */
   onMeasure?: (index: number, x: number, width: number) => void;
 };
@@ -66,7 +69,7 @@ function TabButton({
   selected,
   onTabPress,
   onMeasure,
-  pullPanGesture,
+  tabBarTapConfig,
 }: TabButtonProps) {
   const onPress = useCallback(() => onTabPress(index), [index, onTabPress]);
   const label = tab.label || (tab.icon == null ? tab.name : undefined);
@@ -90,13 +93,13 @@ function TabButton({
   const tap = useTapGesture(
     useMemo(
       () => ({
-        requireToFail: pullPanGesture ? [pullPanGesture] : undefined,
+        ...tabBarTapConfig,
         onActivate: () => {
           'worklet';
           scheduleOnRN(onPress);
         },
       }),
-      [onPress, pullPanGesture]
+      [onPress, tabBarTapConfig]
     )
   );
 
