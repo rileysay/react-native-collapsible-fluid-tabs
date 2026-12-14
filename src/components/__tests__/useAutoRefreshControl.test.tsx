@@ -307,7 +307,7 @@ describe('native control preparation', () => {
   ] as const;
 
   it.each(['static', 'stretch'] as const)(
-    'sets an iOS tint without changing native stacking in %s mode',
+    'leaves refresh under native iOS control in %s mode',
     (behavior) => {
       jest.replaceProperty(Platform, 'OS', 'ios');
       context.pullDownBehavior = behavior;
@@ -319,6 +319,9 @@ describe('native control preparation', () => {
       expect(result?.props.tintColor).toEqual({ semantic: ['secondaryLabel'] });
       expect(result?.props.refreshing).toBe(true);
       expect(result?.props.onRefresh).toBe(onRefresh);
+      expect(reportRefreshConfig).not.toHaveBeenCalled();
+      act(() => root.render(null));
+      expect(reportRefreshConfig).not.toHaveBeenCalled();
     }
   );
 

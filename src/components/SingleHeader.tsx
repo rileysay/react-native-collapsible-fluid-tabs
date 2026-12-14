@@ -104,16 +104,6 @@ export const SingleHeaderHost: React.ForwardRefExoticComponent<
   { enabled, activeIndex, paging, outsideHost, children, ...props },
   ref
 ) {
-  if (!enabled || !Host) {
-    return (
-      <SingleHeaderContext.Provider value={false}>
-        <View {...props} ref={ref}>
-          {children}
-          {outsideHost}
-        </View>
-      </SingleHeaderContext.Provider>
-    );
-  }
   // The host holds the active list's pan, so a drag that starts anywhere in
   // it scrolls that list. A view that must not, such as a tab bar at the
   // bottom, is drawn beside the host instead. The root, not the host, takes
@@ -121,9 +111,17 @@ export const SingleHeaderHost: React.ForwardRefExoticComponent<
   return (
     <SingleHeaderContext.Provider value={false}>
       <View {...props} ref={ref}>
-        <NativeHost activeIndex={activeIndex} paging={paging} style={fillStyle}>
-          {children}
-        </NativeHost>
+        {enabled && Host ? (
+          <NativeHost
+            activeIndex={activeIndex}
+            paging={paging}
+            style={fillStyle}
+          >
+            {children}
+          </NativeHost>
+        ) : (
+          children
+        )}
         {outsideHost}
       </View>
     </SingleHeaderContext.Provider>

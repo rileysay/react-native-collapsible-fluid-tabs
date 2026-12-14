@@ -10,11 +10,90 @@ import { useTabIndex, useTabsContext } from '../context';
 
 type RefreshControlElement = React.ReactElement<RefreshControlProps>;
 
-type RefreshShorthand = {
+export type RefreshShorthand = {
   refreshing?: boolean | null;
   onRefresh?: (() => void) | null;
   progressViewOffset?: number;
 };
+
+// Gesture-aware controls accept these relations in addition to RN's props.
+type RefreshGestures = {
+  block?: object | object[];
+  requireToFail?: object | object[];
+};
+
+type InjectedProps = RefreshGestures & {
+  tintColor?: RefreshControlProps['tintColor'];
+  progressViewOffset?: number;
+};
+
+function appendGesture(
+  existing: object | object[] | undefined,
+  gesture: object
+) {
+  if (!existing) return gesture;
+  return [...(Array.isArray(existing) ? existing : [existing]), gesture];
+}
+
+/** The gesture-aware control the list shorthand stands for, if it asks for one. */
+function shorthandControl(shorthand?: RefreshShorthand) {
+  return shorthand?.onRefresh ? (
+    <RefreshControl
+      refreshing={!!shorthand.refreshing}
+      onRefresh={shorthand.onRefresh}
+      progressViewOffset={shorthand.progressViewOffset}
+    />
+  ) : undefined;
+}
+
+/** iOS gets a system tint; Android gets the gesture relations described above. */
+function platformProps(
+  control: RefreshControlElement,
+  nativeGesture: object | undefined,
+  pagerPanGesture: object | undefined
+): InjectedProps {
+  if (Platform.OS === 'ios') {
+    // Supply a system tint without changing the native control's stacking.
+    // Preserve caller styling and explicit tint, including transparent.
+    return {
+      tintColor: control.props.tintColor ?? PlatformColor('secondaryLabel'),
+    };
+  }
+  const { block, requireToFail } = control.props as RefreshControlProps &
+    RefreshGestures;
+  return {
+    ...(nativeGesture ? { block: appendGesture(block, nativeGesture) } : null),
+    ...(pagerPanGesture
+      ? { requireToFail: appendGesture(requireToFail, pagerPanGesture) }
+      : null),
+  };
+}
+
+/**
+ * The control as the native list is given it, offset below `chromeHeight`
+ * unless it sets its own offset, or undefined where the list gets none.
+ */
+function fitNativeControl(
+  control: RefreshControlElement,
+  nativeGesture: object | undefined,
+  pagerPanGesture: object | undefined,
+  chromeHeight: number
+) {
+  // RNGH's web RefreshControl is a Native-gesture View with no refresh UI.
+  // RN Web wraps the entire scroller in it, allowing it to cancel the pager.
+  // Leave custom web controls alone, but omit this native-only placeholder.
+  if (Platform.OS === 'web') {
+    return control.type === RefreshControl ? undefined : control;
+  }
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return control;
+  const injected = platformProps(control, nativeGesture, pagerPanGesture);
+  if (control.props.progressViewOffset == null) {
+    injected.progressViewOffset = chromeHeight;
+  }
+  return Object.keys(injected).length
+    ? React.cloneElement(control, injected)
+    : control;
+}
 
 /**
  * Prepares a native `RefreshControl` or the Android custom pull for the pager.
@@ -56,16 +135,7 @@ export function useAutoRefreshControl(
   nativeGesture?: object,
   shorthand?: RefreshShorthand
 ): RefreshControlElement | undefined {
-  const control =
-    refreshControl ??
-    (shorthand?.onRefresh ? (
-      <RefreshControl
-        refreshing={!!shorthand.refreshing}
-        onRefresh={shorthand.onRefresh}
-        progressViewOffset={shorthand.progressViewOffset}
-      />
-    ) : undefined);
-  const ctx = useTabsContext();
+  const control = refreshControl ?? shorthandControl(shorthand);
   const index = useTabIndex();
   const {
     usesCustomPull,
@@ -76,9 +146,8 @@ export function useAutoRefreshControl(
     topInset,
     tabBarHeight,
     pagerPanGesture,
-  } = ctx;
+  } = useTabsContext();
 
-  const isAndroid = Platform.OS === 'android';
   const hasControl = !!control;
   const enabled = control?.props.enabled !== false;
   const refreshing = !!control?.props.refreshing;
@@ -97,12 +166,10 @@ export function useAutoRefreshControl(
     }
   }, [onRefresh]);
 
-  // Header pulls on iOS must invoke the same refresh handler as native list
-  // pulls. Keep the native control; only share its configuration with the pager.
-  const reportsRefresh =
-    usesCustomPull || (Platform.OS === 'ios' && pullDownBehavior === 'stretch');
+  // Only Android stretch needs the pager to drive the refresh callback.
+  // On iOS the native list handles pulls that start on the header, too.
   useLayoutEffect(() => {
-    if (!reportsRefresh) return;
+    if (!usesCustomPull) return;
     reportRefreshConfig(
       index,
       hasControl
@@ -121,78 +188,22 @@ export function useAutoRefreshControl(
     refreshRevision,
     refreshing,
     reportRefreshConfig,
-    reportsRefresh,
+    usesCustomPull,
   ]);
   useLayoutEffect(() => {
-    if (!reportsRefresh) return;
+    if (!usesCustomPull) return;
     return () => reportRefreshConfig(index, null);
-  }, [index, reportRefreshConfig, reportsRefresh]);
+  }, [index, reportRefreshConfig, usesCustomPull]);
 
-  const needsOffset =
-    hasControl &&
-    (isAndroid || Platform.OS === 'ios') &&
-    !usesCustomPull &&
-    control.props.progressViewOffset == null;
-  const needsBlock =
-    hasControl && isAndroid && !usesCustomPull && !!nativeGesture;
-  const needsPagerWait =
-    hasControl && isAndroid && !usesCustomPull && !!pagerPanGesture;
-
-  if (usesCustomPull) return undefined;
-  // RNGH's web RefreshControl is a Native-gesture View with no refresh UI.
-  // RN Web wraps the entire scroller in it, allowing it to cancel the pager.
-  // Leave custom web controls alone, but omit this native-only placeholder.
-  if (Platform.OS === 'web' && control?.type === RefreshControl) {
-    return undefined;
-  }
-  const needsIOSVisibility = hasControl && Platform.OS === 'ios';
-  if (!needsOffset && !needsBlock && !needsIOSVisibility && !needsPagerWait)
-    return control;
-
-  // `block` is not part of RefreshControlProps (it's an RNGH gesture relation
-  // honored by the gesture-aware RefreshControl), so build a loose object and
-  // cast for cloneElement.
-  const injected: Record<string, unknown> = {};
-  if (needsPagerWait) {
-    const existingWait = (
-      control.props as RefreshControlProps & {
-        requireToFail?: object | object[];
-      }
-    ).requireToFail;
-    injected.requireToFail = existingWait
-      ? [
-          ...(Array.isArray(existingWait) ? existingWait : [existingWait]),
-          pagerPanGesture,
-        ]
-      : pagerPanGesture;
-  }
-  if (needsIOSVisibility) {
-    // Supply a system tint without changing the native control's stacking.
-    // Preserve caller styling and explicit tint, including transparent.
-    injected.tintColor =
-      control.props.tintColor ?? PlatformColor('secondaryLabel');
-  }
-  if (needsOffset) {
-    injected.progressViewOffset =
-      pinnedHeaderHeight +
-      topInset +
-      (Platform.OS === 'ios' && pullDownBehavior === 'stretch'
-        ? 0
-        : headerHeightValue + tabBarHeight);
-  }
-  if (needsBlock) {
-    const existingBlock = (
-      control.props as RefreshControlProps & { block?: object | object[] }
-    ).block;
-    injected.block = existingBlock
-      ? [
-          ...(Array.isArray(existingBlock) ? existingBlock : [existingBlock]),
-          nativeGesture,
-        ]
-      : nativeGesture;
-  }
-  return React.cloneElement(
+  if (usesCustomPull || !control) return undefined;
+  const ridesWithBounce =
+    Platform.OS === 'ios' && pullDownBehavior === 'stretch';
+  return fitNativeControl(
     control,
-    injected as unknown as Partial<RefreshControlProps>
+    nativeGesture,
+    pagerPanGesture,
+    pinnedHeaderHeight +
+      topInset +
+      (ridesWithBounce ? 0 : headerHeightValue + tabBarHeight)
   );
 }

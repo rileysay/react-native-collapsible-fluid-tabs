@@ -1,8 +1,9 @@
 /** @jest-environment jsdom */
 /// <reference lib="dom" />
 
-import { act, type ReactElement, type ReactNode } from 'react';
+import { act, createElement, type ReactElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import type { ScrollViewProps } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
 import { TabIndexContext, TabsContext } from '../../context';
@@ -15,15 +16,34 @@ import { ScrollView } from '../ScrollView';
 import { SingleHeaderHost } from '../SingleHeader';
 
 type ScrollProps = { children?: ReactNode };
-type ListProps = {
+type ListProps = ScrollViewProps & {
+  ListHeaderComponent?: ReactElement;
+  ListFooterComponent?: ReactElement;
   renderScrollComponent?:
     | ((props: ScrollProps) => ReactElement | null)
     | React.ComponentType<ScrollProps>;
 };
 
+let mockScrollProps: ScrollViewProps;
+
 // Each real scroller is drawn as a scroll-view element. The lists draw theirs
 // through renderScrollComponent, as VirtualizedList, LegendList and FlashList
 // do.
+function MockList(props: ListProps) {
+  mockScrollProps = props;
+  const { renderScrollComponent, ListHeaderComponent, ListFooterComponent } =
+    props;
+  return renderScrollComponent
+    ? createElement(
+        renderScrollComponent,
+        null,
+        ListHeaderComponent,
+        'Rows',
+        ListFooterComponent
+      )
+    : null;
+}
+
 jest.mock('react-native', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {
@@ -58,36 +78,25 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: {
       View: ({ children }: { children?: ReactNode }) => children ?? null,
-      ScrollView: ({ children }: { children?: ReactNode }) =>
-        React.createElement('div', { 'data-kind': 'scroll-view' }, children),
-      FlatList: ({ renderScrollComponent }: ListProps) =>
-        renderScrollComponent
-          ? React.createElement(renderScrollComponent, { children: 'Rows' })
-          : null,
+      ScrollView: (props: ScrollViewProps) => {
+        mockScrollProps = props;
+        return React.createElement(
+          'div',
+          { 'data-kind': 'scroll-view' },
+          props.children
+        );
+      },
+      FlatList: MockList,
       createAnimatedComponent: <T,>(component: T) => component,
     },
     useAnimatedStyle: (updater: () => object) => updater(),
     useAnimatedProps: (updater: () => object) => updater(),
   };
 });
-jest.mock('@legendapp/list/reanimated', () => {
-  const React = jest.requireActual<typeof import('react')>('react');
-  return {
-    AnimatedLegendList: ({ renderScrollComponent }: ListProps) =>
-      renderScrollComponent
-        ? React.createElement(renderScrollComponent, { children: 'Rows' })
-        : null,
-  };
-});
-jest.mock('@shopify/flash-list', () => {
-  const React = jest.requireActual<typeof import('react')>('react');
-  return {
-    FlashList: ({ renderScrollComponent }: ListProps) =>
-      renderScrollComponent
-        ? React.createElement(renderScrollComponent, { children: 'Rows' })
-        : null,
-  };
-});
+jest.mock('@legendapp/list/reanimated', () => ({
+  AnimatedLegendList: MockList,
+}));
+jest.mock('@shopify/flash-list', () => ({ FlashList: MockList }));
 jest.mock('../useAutoRefreshControl', () => ({
   useAutoRefreshControl: () => undefined,
 }));
@@ -119,20 +128,33 @@ function shared<T>(value: T): SharedValue<T> {
 
 const LIST_GESTURE = 3;
 const HOST_GESTURE = 7;
-const data = [{ id: 'post' }];
+const listProps = {
+  data: [{ id: 'post' }],
+  renderItem: () => null,
+  ListHeaderComponent: () => <span>Header</span>,
+  ListFooterComponent: <span>Footer</span>,
+};
 
-const adapters: [string, () => ReactElement][] = [
+type AdapterProps = Pick<
+  ScrollViewProps,
+  'onScrollBeginDrag' | 'onMomentumScrollEnd' | 'nestedScrollEnabled'
+> & {
+  minContentHeight?: number;
+};
+const adapters: [string, (props: AdapterProps) => ReactElement][] = [
   [
     'ScrollView',
-    () => (
-      <ScrollView>
-        <span>Row</span>
+    (props) => (
+      <ScrollView {...props} stickyHeaderIndices={[0, 2]}>
+        <span>Header</span>
+        <span>Rows</span>
+        <span>Footer</span>
       </ScrollView>
     ),
   ],
-  ['FlatList', () => <FlatList data={data} renderItem={() => null} />],
-  ['LegendList', () => <LegendList data={data} renderItem={() => null} />],
-  ['FlashList', () => <FlashList data={data} renderItem={() => null} />],
+  ['FlatList', (props) => <FlatList {...listProps} {...props} />],
+  ['LegendList', (props) => <LegendList {...listProps} {...props} />],
+  ['FlashList', (props) => <FlashList {...listProps} {...props} />],
 ];
 
 let root: Root;
@@ -216,7 +238,54 @@ afterEach(() => {
   host.remove();
 });
 
-describe.each(adapters)('Tabs.%s', (_name, List) => {
+describe.each(adapters)('Tabs.%s', (name, List) => {
+  it('preserves the content and applies the page defaults without masking animated listeners', () => {
+    render(<List />, { enabled: true });
+    expect(host.querySelector('[data-kind="scroll-view"]')?.textContent).toBe(
+      'HeaderRowsFooter'
+    );
+    expect(mockScrollProps).toMatchObject({
+      onScroll: context.scrollHandlers[0],
+      scrollEventThrottle: 1,
+      contentContainerStyle: [
+        { minHeight: context.minPageContentHeight },
+        undefined,
+      ],
+      nestedScrollEnabled: true,
+    });
+    expect(mockScrollProps).not.toHaveProperty('onScrollBeginDrag');
+    expect(mockScrollProps).not.toHaveProperty('onMomentumScrollBegin');
+    expect(mockScrollProps).not.toHaveProperty('onMomentumScrollEnd');
+    if (name === 'ScrollView')
+      expect(mockScrollProps.stickyHeaderIndices).toEqual([1, 3]);
+  });
+
+  it('keeps explicit overrides and appends consumer listeners after onScroll', () => {
+    const onScrollBeginDrag = jest.fn();
+    const onMomentumScrollEnd = jest.fn();
+    render(
+      <List
+        minContentHeight={0}
+        nestedScrollEnabled={false}
+        onScrollBeginDrag={onScrollBeginDrag}
+        onMomentumScrollEnd={onMomentumScrollEnd}
+      />,
+      { enabled: true }
+    );
+    expect(mockScrollProps).toMatchObject({
+      onScroll: context.scrollHandlers[0],
+      onScrollBeginDrag,
+      onMomentumScrollEnd,
+      nestedScrollEnabled: false,
+      contentContainerStyle: [{ minHeight: 0 }, undefined],
+    });
+    expect(mockScrollProps).not.toHaveProperty('minContentHeight');
+    const keys = Object.keys(mockScrollProps);
+    for (const listener of ['onScrollBeginDrag', 'onMomentumScrollEnd']) {
+      expect(keys.indexOf(listener)).toBeGreaterThan(keys.indexOf('onScroll'));
+    }
+  });
+
   // Gesture Handler throws when one gesture is given to two detectors.
   it('puts its scroller in a page of an enabled host, under one detector', () => {
     render(<List />, { enabled: true });

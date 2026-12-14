@@ -93,30 +93,30 @@ function createHost(): NativeHost {
   return { tag: nextTag++, offset: 0, listeners: new Map() };
 }
 
+function createListModel(props: NativeListProps): NativeListModel {
+  const model: NativeListModel = {
+    host: createHost(),
+    outer: {
+      getNativeScrollRef: () => model.host,
+      getScrollableNode: () => model.host.tag,
+    },
+    hasRefreshControl: !!props.refreshControl,
+    props,
+  };
+  return model;
+}
+
 // Models the native behavior unavailable in jsdom: Android changes its native
 // ScrollView host when the RefreshControl wrapper is added/removed, keeping
 // the public FlatList instance. Animated onScroll registrations follow that
 // host on commits; an outer-ref-only observer cannot see the replacement.
 function MockNativeFlatList(props: NativeListProps) {
   const modelRef = useRef<NativeListModel | null>(null);
-  if (!modelRef.current) {
-    const model: NativeListModel = {
-      host: createHost(),
-      outer: {
-        getNativeScrollRef: () => model.host,
-        getScrollableNode: () => model.host.tag,
-      },
-      hasRefreshControl: !!props.refreshControl,
-      props,
-    };
-    modelRef.current = model;
-  }
-  const model = modelRef.current;
-
   useLayoutEffect(() => {
     outerMountCount++;
   }, []);
   useLayoutEffect(() => {
+    const model = (modelRef.current ??= createListModel(props));
     if (model.hasRefreshControl !== !!props.refreshControl) {
       model.host = createHost();
       model.hasRefreshControl = !!props.refreshControl;
@@ -141,7 +141,7 @@ function MockNativeFlatList(props: NativeListProps) {
     }
     return () => host.listeners.clear();
   });
-  useImperativeHandle(props.ref, () => model.outer, [model]);
+  useImperativeHandle(props.ref, () => modelRef.current!.outer, []);
   return null;
 }
 
@@ -211,7 +211,7 @@ function headerTranslation() {
     0,
     1,
     context.perPageScrollY,
-    context.scrollY.value,
+    context.scrollY,
     context.scrollToTopIndex.value,
     context.scrollToTopOffset.value
   );
