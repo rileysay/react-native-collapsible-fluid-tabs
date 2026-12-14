@@ -61,6 +61,7 @@ jest.mock('react-native-reanimated', () => {
     scrollTo: jest.fn(),
     withSpring: (target: number) => target,
     withTiming: (target: number) => target,
+    makeMutable: (initial: unknown) => ({ value: initial }),
     useSharedValue: (initial: unknown) =>
       React.useRef({ value: initial }).current,
     useAnimatedRef: () => React.useRef(() => 1).current,

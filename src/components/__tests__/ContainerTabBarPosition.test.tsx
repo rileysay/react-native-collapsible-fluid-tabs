@@ -55,6 +55,8 @@ jest.mock('react-native', () => {
       'div',
       {
         'data-pinned': pinned,
+        'data-elevation': flat.elevation,
+        'data-z-index': flat.zIndex,
         'data-inset': pinned === 'bottom' ? flat.bottom : undefined,
         'data-height':
           typeof flat.height === 'number' ? flat.height : undefined,
@@ -134,6 +136,7 @@ jest.mock('react-native-reanimated', () => {
     scrollTo: jest.fn(),
     withSpring: (target: number) => target,
     withTiming: (target: number) => target,
+    makeMutable: (initial: unknown) => shared(initial),
     useSharedValue: (initial: unknown) => {
       const ref = React.useRef<ReturnType<typeof shared>>(null);
       ref.current ??= shared(initial);
@@ -299,6 +302,13 @@ afterEach(() => {
 });
 
 describe('a tab bar at the top, as it is unless asked for at the bottom', () => {
+  it('keeps the pinned header above elevated Android content', () => {
+    mount({ renderPinnedHeader: () => <span data-kind="pinned-header" /> });
+    const slot = all('[data-kind="pinned-header"]')[0]!.parentElement!;
+    expect(slot.dataset.elevation).toBe('1000');
+    expect(slot.dataset.zIndex).toBe('1000');
+  });
+
   it('is drawn in the chrome above the pages', () => {
     mount();
     const drawn = all('[data-kind="tab-bar"]');

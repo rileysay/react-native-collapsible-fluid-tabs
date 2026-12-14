@@ -52,6 +52,7 @@ jest.mock('react-native-reanimated', () => {
     scrollTo: jest.fn(),
     withSpring: jest.fn((target: number) => target),
     withTiming: jest.fn((target: number) => target),
+    makeMutable: (initial: unknown) => ({ value: initial }),
     useSharedValue: (initial: unknown) =>
       React.useRef({ value: initial }).current,
     useAnimatedRef: () => React.useRef(() => 1).current,
@@ -256,6 +257,35 @@ it('still slides a swipe when animateTabPress is false', () => {
   expect(pagerRef.current!.getIndex()).toBe(2);
   expect(withSpring).toHaveBeenCalledTimes(1);
 });
+
+it.each(['swipe', 'tab press', 'ref'] as const)(
+  'aligns shallow pages and preserves deeper offsets on a %s',
+  (navigation) => {
+    renderPager({ renderHeader: () => null });
+    context.headerHeight.value = 200;
+    context.scrollY.value = 240;
+    const offsets = [10, 240, 350, 200];
+    offsets.forEach((offset, i) => {
+      context.listMounted[i]!.value = true;
+      context.perPageScrollY[i]!.value = offset;
+    });
+
+    if (navigation === 'swipe') swipe();
+    else if (navigation === 'tab press') act(() => tabBar.onTabPress(2));
+    else act(() => pagerRef.current!.setIndex(2, false));
+
+    expect(context.perPageScrollY.map((y) => y.value)).toEqual([
+      200, 240, 350, 200,
+    ]);
+    expect(context.scrollY.value).toBe(350);
+    // A programmatic switch must also stop the outgoing list at its
+    // unchanged offset. An idle swipe should leave that list alone.
+    expect(jest.mocked(scrollTo).mock.calls).toEqual([
+      [context.listRefs[0], 0, 200, false],
+      ...(navigation === 'swipe' ? [] : [[context.listRefs[1], 0, 240, false]]),
+    ]);
+  }
+);
 
 it.each([false, true])(
   'does not let an old swipe release replace tab-tap navigation (canceled: %s)',
@@ -499,6 +529,10 @@ it.each([
       renderHeader: () => null,
       estimatedHeaderHeight: 200,
     });
+    // A custom list can take the context handler on its first render,
+    // before the lazy page has attached its native ref.
+    expect(context.scrollHandlers).toHaveLength(tabs.length);
+    expect(context.scrollHandlers[3].onScroll).toEqual(expect.any(Function));
     context.listMounted[0]!.value = true;
     context.perPageScrollY[0]!.value = sourceOffset;
     context.scrollY.value = sourceOffset;
@@ -569,6 +603,7 @@ it.each([
     );
   });
   expect(context.perPageScrollY).toHaveLength(names.length);
+  expect(context.scrollHandlers).toHaveLength(names.length);
   expect(context.perPageScrollY[1]).not.toBe(previousOffsets[1]);
   expect(context.perPageScrollY[1]!.value).toBe(0);
   expect(pagerRef.current!.getIndex()).toBe(1);

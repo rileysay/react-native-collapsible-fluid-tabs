@@ -4,14 +4,10 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   type ComponentRef,
   type Ref,
-  type RefObject,
 } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import {
@@ -23,17 +19,12 @@ import {
   usePanGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
-  Easing,
   cancelAnimation,
   interpolate,
-  useAnimatedReaction,
-  useAnimatedRef,
-  useAnimatedScrollHandler,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withSpring,
-  withTiming,
   type AnimatedRef,
   type DerivedValue,
   type SharedValue,
@@ -53,7 +44,6 @@ import {
   RUBBER_BAND_RESISTANCE,
   clampTabIndex,
   collapseTranslateY,
-  getHeaderCollapseRange,
   getHeaderScrollOffset,
   releaseTravel,
   resolveSnapIndex,
@@ -84,18 +74,16 @@ import {
 } from './SingleHeader';
 import { useCustomPullGesture } from './useCustomPullGesture';
 import { useDirectionalPan } from './useDirectionalPan';
-import { useHeaderScroll, type HeaderScroll } from './useHeaderScroll';
+import { type HeaderScroll } from './useHeaderScroll';
 import { useWebContentDrag } from './useWebContentDrag';
 import { useWebWheelScroll } from './useWebWheelScroll';
 import { scrollToMountedRef } from '../utils/scrollRef';
-import {
-  INITIAL_SCROLL_METRICS,
-  type ListScrollMetrics,
-} from '../utils/scrollMetrics';
 import { DEFAULT_SPRING, fitSettleSpring } from '../utils/settleSpring';
 import { usePagerHandOff } from './usePagerHandOff';
 import { useContainerLayout } from './useContainerLayout';
 import { usePagerMotion } from './usePagerMotion';
+import { usePagerListState, type PagerListState } from './usePagerListState';
+import { useTabNavigation } from './useTabNavigation';
 
 // Native pager/pull handlers attach above the page row. iOS chrome lives in
 // each scroll view, or once in the native host with nativeHeaderScroll;
@@ -115,37 +103,6 @@ const NEEDS_EXPLICIT_GRAB_STOP = IS_WEB;
 // again showed as a hitch of a point or two after each short drag that sprang
 // back.
 const SETTLED_WITHIN = 4;
-
-// Timed (non-spring) snap used for programmatic tab changes (tap / imperative
-// setIndex): a base duration plus a per-page increment, so jumping across more
-// pages animates a little longer instead of snapping at the same speed.
-const SNAP_DURATION_BASE = 250;
-const SNAP_DURATION_PER_PAGE = 50;
-const SCROLL_TO_TOP_DURATION = 280;
-function addMountedTabs(
-  mounted: Set<number>,
-  centerIndex: number,
-  tabCount: number,
-  preloadDistance: number
-) {
-  const clampedCenter = Math.max(0, Math.min(centerIndex, tabCount - 1));
-  const start = Math.max(0, clampedCenter - preloadDistance);
-  const end = Math.min(tabCount - 1, clampedCenter + preloadDistance);
-
-  for (let i = start; i <= end; i++) {
-    mounted.add(i);
-  }
-}
-
-function createMountedTabs(
-  centerIndex: number,
-  tabCount: number,
-  preloadDistance: number
-) {
-  const mounted = new Set<number>();
-  addMountedTabs(mounted, centerIndex, tabCount, preloadDistance);
-  return mounted;
-}
 
 /** Coordinates named tab pages, a collapsing header, and an optional pinned header. */
 export const Container = forwardRef<TabsRef, ContainerProps>(
@@ -193,383 +150,6 @@ interface ContainerImplProps extends Omit<
   /** Whether the header is drawn once, in the native host: asked for, on
    * iOS, with the native views in the app. */
   nativeHeaderScroll: boolean;
-}
-
-function useMountedTabs({
-  startIndex,
-  tabCount,
-  lazy,
-  resolvedLazyPreloadDistance,
-  activeIndex,
-}: {
-  startIndex: number;
-  tabCount: number;
-  lazy: boolean;
-  resolvedLazyPreloadDistance: number;
-  activeIndex: SharedValue<number>;
-}) {
-  const [mountedTabIndices, setMountedTabIndices] = useState(() =>
-    createMountedTabs(
-      startIndex,
-      tabCount,
-      lazy ? resolvedLazyPreloadDistance : tabCount
-    )
-  );
-
-  const mountTabsAround = useCallback(
-    (index: number) => {
-      setMountedTabIndices((current) => {
-        const next = new Set(current);
-        addMountedTabs(
-          next,
-          index,
-          tabCount,
-          lazy ? resolvedLazyPreloadDistance : tabCount
-        );
-        return next.size === current.size ? current : next;
-      });
-    },
-    [lazy, resolvedLazyPreloadDistance, tabCount]
-  );
-
-  useEffect(() => {
-    mountTabsAround(Math.round(activeIndex.value));
-  }, [activeIndex, mountTabsAround]);
-
-  return { mountedTabIndices, mountTabsAround };
-}
-
-function usePagerListState({
-  tabCount,
-  activeIndex,
-  scrollY,
-  headerHeight,
-  minHeaderHeight,
-  momentumActive,
-  usesCustomPullSV,
-  reduceMotionSV,
-}: {
-  tabCount: number;
-  activeIndex: SharedValue<number>;
-  scrollY: SharedValue<number>;
-  headerHeight: SharedValue<number>;
-  minHeaderHeight: number;
-  momentumActive: SharedValue<boolean>;
-  usesCustomPullSV: SharedValue<boolean>;
-  reduceMotionSV: SharedValue<boolean>;
-}) {
-  const scrollToTopIndex = useSharedValue(-1);
-  const scrollToTopOffset = useSharedValue(0);
-  // Tab count is stable for the lifetime of ContainerImpl because the outer
-  // Container remounts it on count changes, so these hook loops keep a stable
-  // shape while still giving every page its own animated ref and scroll value.
-  const nextListRefs: AnimatedRef<any>[] = [];
-  const nextPerPageScrollY: SharedValue<number>[] = [];
-  const nextListMounted: SharedValue<boolean>[] = [];
-  const nextScrollMetrics: SharedValue<ListScrollMetrics>[] = [];
-  const nextPendingScrollY: SharedValue<number | null>[] = [];
-  const nextNativeScrollY: SharedValue<number>[] = [];
-  for (let i = 0; i < tabCount; i++) {
-    /* eslint-disable react-hooks/rules-of-hooks */
-    nextListRefs.push(useAnimatedRef<Animated.FlatList<any>>());
-    nextPerPageScrollY.push(useSharedValue(0));
-    nextNativeScrollY.push(useSharedValue(0));
-    nextListMounted.push(useSharedValue(false));
-    nextScrollMetrics.push(useSharedValue({ ...INITIAL_SCROLL_METRICS }));
-    nextPendingScrollY.push(useSharedValue<number | null>(null));
-    /* eslint-enable react-hooks/rules-of-hooks */
-  }
-  // Hook results are stable for this component's lifetime. Keep their array
-  // identities stable too, otherwise every momentum toggle defeats the memoized
-  // content boundary by passing a newly allocated perPageScrollY prop.
-  const {
-    listRefs,
-    perPageScrollY,
-    listMounted,
-    listScrollMetrics,
-    nativeScrollY,
-    pendingScrollY,
-  } = useMemo(
-    () => ({
-      listRefs: nextListRefs,
-      perPageScrollY: nextPerPageScrollY,
-      nativeScrollY: nextNativeScrollY,
-      listMounted: nextListMounted,
-      listScrollMetrics: nextScrollMetrics,
-      pendingScrollY: nextPendingScrollY,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tabCount]
-  );
-
-  const headerScroll = useHeaderScroll({
-    activeIndex,
-    listRefs,
-    listMounted,
-    listScrollMetrics,
-    perPageScrollY,
-    scrollY,
-    usesCustomPullSV,
-    reduceMotionSV,
-  });
-
-  const scrollHandlers: any[] = [];
-  for (let i = 0; i < tabCount; i++) {
-    const pageScrollY = perPageScrollY[i]!;
-    /* eslint-disable react-hooks/rules-of-hooks */
-    scrollHandlers.push(
-      useAnimatedScrollHandler({
-        onBeginDrag: (e) => {
-          'worklet';
-          // Track UIKit independently of pending and programmatic targets.
-          nativeScrollY[i]!.value = e.contentOffset.y;
-          if (headerScroll.index.value === i) {
-            headerScroll.cancel(false);
-            pageScrollY.value = e.contentOffset.y;
-            if (activeIndex.value === i) scrollY.value = e.contentOffset.y;
-          }
-          if (scrollToTopIndex.value !== i) return;
-          // The finger owns the native offset now. Stop both animated signals
-          // without issuing another scroll command that could fight the drag.
-          scrollToTopIndex.value = -1;
-          cancelAnimation(scrollToTopOffset);
-          cancelAnimation(scrollY);
-          pageScrollY.value = e.contentOffset.y;
-          if (activeIndex.value === i) scrollY.value = e.contentOffset.y;
-        },
-        onScroll: (e) => {
-          'worklet';
-          // Track UIKit independently of pending and programmatic targets.
-          nativeScrollY[i]!.value = e.contentOffset.y;
-          if (
-            pendingScrollY[i]!.value !== null ||
-            scrollToTopIndex.value === i ||
-            headerScroll.index.value === i
-          )
-            return;
-          const nextY = e.contentOffset.y;
-          pageScrollY.value = nextY;
-          if (activeIndex.value === i) {
-            const preserveCustomPull =
-              usesCustomPullSV.value && scrollY.value < 0 && nextY <= 1;
-            if (!preserveCustomPull) {
-              scrollY.value = nextY;
-            }
-          }
-        },
-        onMomentumBegin: () => {
-          'worklet';
-          if (activeIndex.value === i) {
-            momentumActive.value = true;
-          }
-        },
-        onMomentumEnd: () => {
-          'worklet';
-          // Unguarded: only one list can be flinging, and during a page swipe
-          // the end event may arrive after activeIndex already changed.
-          momentumActive.value = false;
-        },
-      })
-    );
-    /* eslint-enable react-hooks/rules-of-hooks */
-  }
-
-  for (let i = 0; i < tabCount; i++) {
-    const ref = listRefs[i]!;
-    /* eslint-disable react-hooks/rules-of-hooks */
-    useAnimatedReaction(
-      () => {
-        'worklet';
-        return {
-          pendingOffset: pendingScrollY[i]!.value,
-          mounted: listMounted[i]!.value,
-          metrics: listScrollMetrics[i]!.value,
-        };
-      },
-      ({ pendingOffset, mounted, metrics }) => {
-        'worklet';
-        if (
-          pendingOffset === null ||
-          !mounted ||
-          metrics.viewportHeight <= 0 ||
-          metrics.contentHeight <= 0
-        )
-          return;
-        // A lazy page cannot accept its offset until both its native view and
-        // content geometry exist. Keep the header at the requested offset in
-        // the meantime, then respect any explicit short-content height limit.
-        const target = Math.min(
-          pendingOffset,
-          Math.max(0, metrics.contentHeight - metrics.viewportHeight)
-        );
-        if (!scrollToMountedRef(ref, listMounted[i], target)) return;
-        perPageScrollY[i]!.value = target;
-        if (activeIndex.value === i) scrollY.value = target;
-        pendingScrollY[i]!.value = null;
-      }
-    );
-    useAnimatedReaction(
-      () => {
-        'worklet';
-        return scrollToTopIndex.value === i ? scrollToTopOffset.value : null;
-      },
-      (target) => {
-        'worklet';
-        if (target == null) return;
-        scrollToMountedRef(ref, listMounted[i], target);
-      }
-    );
-    /* eslint-enable react-hooks/rules-of-hooks */
-  }
-
-  const alignList = useCallback(
-    (index: number, target: number, stopMomentum = false) => {
-      'worklet';
-      const metrics = listScrollMetrics[index]!.value;
-      if (metrics.viewportHeight > 0 && metrics.contentHeight > 0) {
-        target = Math.max(
-          0,
-          Math.min(
-            Math.max(0, metrics.contentHeight - metrics.viewportHeight),
-            target
-          )
-        );
-      }
-      const pending = pendingScrollY[index]!;
-      const applied =
-        pending.value === null &&
-        scrollToMountedRef(
-          listRefs[index],
-          listMounted[index],
-          target,
-          stopMomentum
-        );
-      if (!applied) {
-        pending.value = target;
-      }
-      // Unmounted pages still need a logical offset: navigation reads it
-      // before React mounts the page and its native list becomes measurable.
-      perPageScrollY[index]!.value = target;
-    },
-    [listRefs, listMounted, listScrollMetrics, pendingScrollY, perPageScrollY]
-  );
-
-  // Interrupt native momentum before synchronizing pages for a swipe.
-  const freezeLists = useCallback(() => {
-    'worklet';
-    // Only the active page can own native momentum. Do not nudge idle
-    // offscreen lists and run their scroll/virtualization pipeline on a swipe.
-    const i = activeIndex.value;
-    const ref = listRefs[i];
-    const y = perPageScrollY[i];
-    const metrics = listScrollMetrics[i]?.value;
-    if (!ref || !y || !metrics) return;
-    const currentOffset =
-      scrollToTopIndex.value === i ? scrollToTopOffset.value : y.value;
-    const target = Math.max(
-      0,
-      Math.min(
-        Math.max(0, metrics.contentHeight - metrics.viewportHeight),
-        currentOffset
-      )
-    );
-    if (scrollToMountedRef(ref, listMounted[i], target, true)) {
-      y.value = target;
-      scrollY.value = target;
-    }
-  }, [
-    activeIndex,
-    listRefs,
-    listMounted,
-    listScrollMetrics,
-    perPageScrollY,
-    scrollToTopIndex,
-    scrollToTopOffset,
-    scrollY,
-  ]);
-
-  const cancelScrollToTop = useCallback(() => {
-    'worklet';
-    // Both forms of programmatic scrolling yield to navigation or a finger.
-    headerScroll.cancel();
-    const i = scrollToTopIndex.value;
-    if (i < 0 || i >= listRefs.length) return;
-    cancelAnimation(scrollToTopOffset);
-    cancelAnimation(scrollY);
-
-    const ref = listRefs[i];
-    const y = perPageScrollY[i];
-    const target = Math.max(0, scrollToTopOffset.value);
-    if (ref && y && scrollToMountedRef(ref, listMounted[i], target)) {
-      y.value = target;
-      if (activeIndex.value === i) scrollY.value = target;
-    }
-    scrollToTopIndex.value = -1;
-  }, [
-    activeIndex,
-    headerScroll,
-    listRefs,
-    listMounted,
-    perPageScrollY,
-    scrollToTopIndex,
-    scrollToTopOffset,
-    scrollY,
-  ]);
-
-  const syncLists = useCallback(
-    (excludeIndex: number = -1) => {
-      'worklet';
-      // Clamp: a negative scrollY is overscroll (custom pull / iOS bounce),
-      // not a real list position — parking pages at it would leave a stuck
-      // pulled-down state on arrival (the list emits no events until touched).
-      const sourceY = Math.max(0, scrollY.value);
-      const collapseRange = getHeaderCollapseRange(
-        headerHeight.value,
-        minHeaderHeight
-      );
-      for (let i = 0; i < listRefs.length; i++) {
-        if (i === excludeIndex) continue;
-        const ref = listRefs[i];
-        const y = perPageScrollY[i];
-        if (!ref || !y) continue;
-        const target =
-          sourceY < collapseRange
-            ? sourceY
-            : y.value < collapseRange
-              ? collapseRange
-              : null;
-        // freezeLists/prepareForIndexChange handle momentum cancellation.
-        // Alignment itself needs no native command when the offset matches.
-        if (target !== null && target !== y.value) {
-          alignList(i, target);
-        }
-      }
-    },
-    [
-      alignList,
-      headerHeight,
-      minHeaderHeight,
-      listRefs,
-      perPageScrollY,
-      scrollY,
-    ]
-  );
-
-  return {
-    listRefs,
-    listMounted,
-    listScrollMetrics,
-    headerScroll,
-    perPageScrollY,
-    nativeScrollY,
-    scrollToTopIndex,
-    scrollToTopOffset,
-    scrollHandlers,
-    freezeLists,
-    cancelScrollToTop,
-    syncLists,
-    alignList,
-  };
 }
 
 type TakesSwipe = (swipe: SwipeAttempt) => boolean;
@@ -626,7 +206,7 @@ function usePagerGestures({
   translateX,
   pageWidth,
   reduceMotionSV,
-  freezeLists,
+  stopActiveMomentum,
   cancelScrollToTop,
   syncLists,
   scrollY,
@@ -671,9 +251,9 @@ function usePagerGestures({
   translateX: SharedValue<number>;
   pageWidth: SharedValue<number>;
   reduceMotionSV: SharedValue<boolean>;
-  freezeLists: () => void;
+  stopActiveMomentum: () => void;
   cancelScrollToTop: () => void;
-  syncLists: (excludeIndex?: number) => void;
+  syncLists: PagerListState['syncLists'];
   scrollY: SharedValue<number>;
   handleIndexChange: (index: number, notifyParent?: boolean) => void;
   usesCustomPullSV: SharedValue<boolean>;
@@ -723,11 +303,11 @@ function usePagerGestures({
       if (takesSwipe({ translationX: dx, startX: touchStartX })) return true;
       if (grabCatch.value) {
         grabCatch.value = false;
-        freezeLists();
+        stopActiveMomentum();
       }
       return false;
     },
-    [ancestorPanning, takesSwipe, grabCatch, freezeLists]
+    [ancestorPanning, takesSwipe, grabCatch, stopActiveMomentum]
   );
   // True while a page that was still settling is stopped under a finger that
   // has not swiped it yet (see onTouchesDown). releaseHeldPage lets it go on
@@ -746,7 +326,7 @@ function usePagerGestures({
     const target = -index * pageWidth.value;
     if (reduceMotionSV.value) {
       translateX.value = target;
-      syncLists(index);
+      syncLists({ excludeIndex: index });
       nativePaging.value = false;
       return;
     }
@@ -756,7 +336,7 @@ function usePagerGestures({
       (finished) => {
         if (!finished) return;
         // As a tab press does when its slide ends, which this may have replaced.
-        syncLists(index);
+        syncLists({ excludeIndex: index });
         nativePaging.value = false;
       }
     );
@@ -1070,8 +650,8 @@ function usePagerGestures({
           // Touch-down saves caught momentum before clearing its active flag.
           // Programmatic scrolling was already cancelled above; an idle pager
           // must not force the iOS stop command's one-point vertical nudge.
-          if (grabCatch.value || momentumActive.value) freezeLists();
-          syncLists(activeIndex.value);
+          if (grabCatch.value || momentumActive.value) stopActiveMomentum();
+          syncLists({ excludeIndex: activeIndex.value });
         },
         onUpdate: (e) => {
           'worklet';
@@ -1170,7 +750,7 @@ function usePagerGestures({
               }
             );
           }
-          syncLists(nextIndex);
+          syncLists({ excludeIndex: nextIndex });
           const landedY = perPageScrollY[nextIndex];
           if (landedY) scrollY.value = landedY.value;
           if (nextIndex !== prevIndex) {
@@ -1217,7 +797,7 @@ function usePagerGestures({
         usesCustomPullSV,
         isPulling,
         refreshingHold,
-        freezeLists,
+        stopActiveMomentum,
         syncLists,
         pageWidth,
         reduceMotionSV,
@@ -1710,271 +1290,6 @@ function arePropsEqual(
 
 const ContainerContent = memo(ContainerContentBase, arePropsEqual);
 
-function useTabNavigation({
-  controlledIndex,
-  lastNotifiedIndex,
-  containerRef,
-  tabCount,
-  activeIndex,
-  pageWidth,
-  translateX,
-  isPanning,
-  nativePaging,
-  reduceMotionSV,
-  syncLists,
-  alignList,
-  perPageScrollY,
-  scrollY,
-  scrollToTopIndex,
-  scrollToTopOffset,
-  cancelScrollToTop,
-  headerHeight,
-  minHeaderHeight,
-  listRefs,
-  listMounted,
-  scrollToTopOnTabPress,
-  animateTabPress,
-  handleIndexChange,
-}: {
-  controlledIndex: number | undefined;
-  lastNotifiedIndex: RefObject<number | undefined>;
-  containerRef: Ref<TabsRef>;
-  tabCount: number;
-  activeIndex: SharedValue<number>;
-  pageWidth: SharedValue<number>;
-  translateX: SharedValue<number>;
-  isPanning: SharedValue<boolean>;
-  nativePaging: SharedValue<boolean>;
-  reduceMotionSV: SharedValue<boolean>;
-  syncLists: (excludeIndex?: number) => void;
-  alignList: (index: number, target: number, stopMomentum?: boolean) => void;
-  perPageScrollY: SharedValue<number>[];
-  scrollY: SharedValue<number>;
-  scrollToTopIndex: SharedValue<number>;
-  scrollToTopOffset: SharedValue<number>;
-  cancelScrollToTop: () => void;
-  headerHeight: SharedValue<number>;
-  minHeaderHeight: number;
-  listRefs: AnimatedRef<any>[];
-  listMounted: SharedValue<boolean>[];
-  scrollToTopOnTabPress: boolean;
-  animateTabPress: boolean;
-  handleIndexChange: (index: number, notifyParent?: boolean) => void;
-}) {
-  const prepareForIndexChange = useCallback(
-    (currentIndex: number, nextIndex: number) => {
-      'worklet';
-      // Clamped for the same reason as syncLists: never propagate a
-      // synthetic negative pull offset into the pages' scroll state.
-      const sourceY = Math.max(0, scrollY.value);
-      const collapseRange = getHeaderCollapseRange(
-        headerHeight.value,
-        minHeaderHeight
-      );
-
-      for (let i = 0; i < listRefs.length; i++) {
-        const ref = listRefs[i];
-        const y = perPageScrollY[i];
-        if (!ref || !y) continue;
-
-        let target: number | null = null;
-        if (sourceY < collapseRange) {
-          target = sourceY;
-        } else if (y.value < collapseRange) {
-          target = collapseRange;
-        } else if (i === currentIndex) {
-          target = y.value;
-        }
-
-        if (target !== null && (target !== y.value || i === currentIndex)) {
-          alignList(i, target, i === currentIndex);
-        }
-      }
-
-      const nextY = perPageScrollY[nextIndex];
-      if (nextY) scrollY.value = nextY.value;
-    },
-    [
-      alignList,
-      scrollY,
-      headerHeight,
-      minHeaderHeight,
-      listRefs,
-      perPageScrollY,
-    ]
-  );
-
-  const goToIndex = useCallback(
-    (index: number, animated: boolean = true, notifyParent: boolean = true) => {
-      const clamped = clampTabIndex(index, tabCount);
-      // Start navigation in one UI task. Separate RN-side shared-value writes
-      // can interleave with a gesture or a frame from the previous animation.
-      const navigate = () => {
-        'worklet';
-        const current = activeIndex.value;
-        const distance = Math.abs(clamped - current);
-        const target = -clamped * pageWidth.value;
-        cancelScrollToTop();
-        // A release/cancel event from an older swipe must not replace this
-        // tap/imperative animation with a second spring to another target.
-        isPanning.value = false;
-        nativePaging.value = true;
-        cancelAnimation(translateX);
-        activeIndex.value = clamped;
-        prepareForIndexChange(current, clamped);
-
-        if (!animated || reduceMotionSV.value) {
-          translateX.value = target;
-          syncLists(clamped);
-          nativePaging.value = false;
-        } else {
-          const duration =
-            SNAP_DURATION_BASE + distance * SNAP_DURATION_PER_PAGE;
-          translateX.value = withTiming(
-            target,
-            { duration, easing: Easing.out(Easing.quad) },
-            (finished) => {
-              if (!finished) return;
-              syncLists(clamped);
-              nativePaging.value = false;
-            }
-          );
-        }
-      };
-      if (Platform.OS === 'web') {
-        navigate();
-      } else {
-        runOnUISync(navigate);
-      }
-      handleIndexChange(clamped, notifyParent);
-    },
-    [
-      activeIndex,
-      translateX,
-      isPanning,
-      nativePaging,
-      pageWidth,
-      syncLists,
-      prepareForIndexChange,
-      handleIndexChange,
-      tabCount,
-      reduceMotionSV,
-      cancelScrollToTop,
-    ]
-  );
-
-  const scrollActiveTabToTop = useCallback(() => {
-    const scrollTop = () => {
-      'worklet';
-      cancelScrollToTop();
-      const i = clampTabIndex(activeIndex.value, tabCount);
-      const ref = listRefs[i];
-      const y = perPageScrollY[i];
-      if (!ref || !y || !listMounted[i]?.value) return;
-      scrollToMountedRef(ref, listMounted[i], y.value);
-      cancelAnimation(scrollToTopOffset);
-      cancelAnimation(scrollY);
-      const currentY = Math.max(0, y.value);
-      scrollToTopIndex.value = i;
-      if (currentY <= 0 || reduceMotionSV.value) {
-        scrollToTopOffset.value = 0;
-        y.value = 0;
-        if (activeIndex.value === i) scrollY.value = 0;
-        scrollToMountedRef(ref, listMounted[i], 0);
-        scrollToTopIndex.value = -1;
-        return;
-      }
-      scrollToTopOffset.value = currentY;
-      if (activeIndex.value === i) scrollY.value = currentY;
-      const timing = {
-        duration: SCROLL_TO_TOP_DURATION,
-        easing: Easing.out(Easing.quad),
-      };
-      scrollToTopOffset.value = withTiming(0, timing, (finished) => {
-        if (!finished || scrollToTopIndex.value !== i) return;
-        y.value = 0;
-        if (activeIndex.value === i) scrollY.value = 0;
-        scrollToMountedRef(ref, listMounted[i], 0);
-        scrollToTopIndex.value = -1;
-      });
-      if (activeIndex.value === i) {
-        scrollY.value = withTiming(0, timing);
-      }
-    };
-    if (Platform.OS === 'web') {
-      scrollTop();
-    } else {
-      runOnUISync(scrollTop);
-    }
-  }, [
-    tabCount,
-    activeIndex,
-    listRefs,
-    listMounted,
-    perPageScrollY,
-    scrollY,
-    scrollToTopIndex,
-    scrollToTopOffset,
-    reduceMotionSV,
-    cancelScrollToTop,
-  ]);
-
-  const handleTabPress = useCallback(
-    (index: number) => {
-      if (
-        clampTabIndex(index, tabCount) ===
-        clampTabIndex(activeIndex.value, tabCount)
-      ) {
-        if (scrollToTopOnTabPress) scrollActiveTabToTop();
-        return;
-      }
-      goToIndex(index, animateTabPress);
-    },
-    [
-      goToIndex,
-      animateTabPress,
-      scrollToTopOnTabPress,
-      scrollActiveTabToTop,
-      activeIndex,
-      tabCount,
-    ]
-  );
-
-  const previousControlledIndex = useRef(controlledIndex);
-  useLayoutEffect(() => {
-    const previous = previousControlledIndex.current;
-    previousControlledIndex.current = controlledIndex;
-    // A changed callback/config can rerun this effect without a new command.
-    if (Object.is(previous, controlledIndex)) return;
-    if (controlledIndex == null) {
-      lastNotifiedIndex.current = undefined;
-      return;
-    }
-    const clamped = clampTabIndex(controlledIndex, tabCount);
-    const isAcknowledgement =
-      previous != null && clamped === lastNotifiedIndex.current;
-    lastNotifiedIndex.current = undefined;
-    // React may acknowledge tab 3 after a second swipe already targets tab 4.
-    // That echo must not cancel the newer gesture or its settling animation.
-    if (isAcknowledgement) return;
-    if (clamped !== clampTabIndex(activeIndex.value, tabCount)) {
-      goToIndex(clamped, true, false);
-    }
-  }, [controlledIndex, tabCount, activeIndex, goToIndex, lastNotifiedIndex]);
-
-  useImperativeHandle(
-    containerRef,
-    () => ({
-      setIndex: (index: number, animated: boolean = true) =>
-        goToIndex(index, animated),
-      getIndex: () => clampTabIndex(activeIndex.value, tabCount),
-    }),
-    [goToIndex, activeIndex, tabCount]
-  );
-
-  return handleTabPress;
-}
-
 function useContainerAnimatedStyles({
   scrollY,
   activeIndex,
@@ -2112,11 +1427,6 @@ function ContainerImpl(props: ContainerImplProps) {
 
   const tabCount = tabs.length;
   const startIndex = clampTabIndex(controlledIndex ?? initialIndex, tabCount);
-  const resolvedLazyPreloadDistance = Math.max(
-    0,
-    Number.isFinite(lazyPreloadDistance) ? Math.floor(lazyPreloadDistance) : 1
-  );
-
   const parentContext = useContext(TabsContext);
   const layout = useContainerLayout(
     props,
@@ -2157,11 +1467,8 @@ function ContainerImpl(props: ContainerImplProps) {
   } = motion;
   const pageIndex = useContext(TabIndexContext);
   const ancestorPans = parentContext?.pagerPans ?? NO_PAGER_PANS;
-  const scrollY = useSharedValue(0);
-  const [selectedIndex, setSelectedIndex] = useState(startIndex);
   const startX = useSharedValue(0);
   const pillWidth = useSharedValue(0);
-  const momentumActive = useSharedValue(false);
   const grabCatch = useSharedValue(false);
 
   const {
@@ -2200,14 +1507,14 @@ function ContainerImpl(props: ContainerImplProps) {
   );
   const isPulling = useSharedValue(false);
 
-  const { mountedTabIndices, mountTabsAround } = useMountedTabs({
-    startIndex,
+  const lists = usePagerListState({
     tabCount,
-    lazy,
-    resolvedLazyPreloadDistance,
     activeIndex,
+    headerHeight,
+    minHeaderHeight: effectiveMinHeaderHeight,
+    usesCustomPullSV,
+    reduceMotionSV,
   });
-
   const {
     listRefs,
     listMounted,
@@ -2218,19 +1525,28 @@ function ContainerImpl(props: ContainerImplProps) {
     scrollToTopIndex,
     scrollToTopOffset,
     scrollHandlers,
-    freezeLists,
     cancelScrollToTop,
-    syncLists,
-    alignList,
-  } = usePagerListState({
-    tabCount,
-    activeIndex,
     scrollY,
-    headerHeight,
-    minHeaderHeight: effectiveMinHeaderHeight,
     momentumActive,
-    usesCustomPullSV,
-    reduceMotionSV,
+    stopActiveMomentum,
+    syncLists,
+  } = lists;
+  const {
+    handleTabPress,
+    handleIndexChange,
+    selectedIndex,
+    mountedTabIndices,
+  } = useTabNavigation({
+    motion,
+    lists,
+    containerRef,
+    startIndex,
+    index: controlledIndex,
+    onIndexChange,
+    scrollToTopOnTabPress,
+    animateTabPress,
+    lazy,
+    lazyPreloadDistance,
   });
   const handleWebScrollStart = useCallback(
     (index: number) => {
@@ -2256,22 +1572,6 @@ function ContainerImpl(props: ContainerImplProps) {
   const spring = useMemo(
     () => ({ ...DEFAULT_SPRING, ...(springConfig ?? {}) }),
     [springConfig]
-  );
-
-  const lastNotifiedIndex = useRef<number | undefined>(undefined);
-  const handleIndexChange = useCallback(
-    (index: number, notifyParent: boolean = true) => {
-      // UI gestures can advance again before their RN callbacks are delivered.
-      // Do not publish an obsolete selection back into the controlled index.
-      if (index !== activeIndex.value) return;
-      setSelectedIndex(index);
-      mountTabsAround(index);
-      if (notifyParent && onIndexChange) {
-        lastNotifiedIndex.current = index;
-        onIndexChange(index);
-      }
-    },
-    [activeIndex, mountTabsAround, onIndexChange]
   );
 
   const reportRefreshConfig = useCallback(
@@ -2354,7 +1654,7 @@ function ContainerImpl(props: ContainerImplProps) {
     translateX,
     pageWidth,
     reduceMotionSV,
-    freezeLists,
+    stopActiveMomentum,
     cancelScrollToTop,
     syncLists,
     scrollY,
@@ -2394,33 +1694,6 @@ function ContainerImpl(props: ContainerImplProps) {
       headerHeight,
       minHeaderHeight: effectiveMinHeaderHeight,
     });
-
-  const handleTabPress = useTabNavigation({
-    controlledIndex,
-    lastNotifiedIndex,
-    containerRef,
-    tabCount,
-    activeIndex,
-    pageWidth,
-    translateX,
-    isPanning,
-    nativePaging,
-    reduceMotionSV,
-    syncLists,
-    alignList,
-    perPageScrollY,
-    scrollY,
-    scrollToTopIndex,
-    scrollToTopOffset,
-    cancelScrollToTop,
-    headerHeight,
-    minHeaderHeight: effectiveMinHeaderHeight,
-    listRefs,
-    listMounted,
-    scrollToTopOnTabPress,
-    animateTabPress,
-    handleIndexChange,
-  });
 
   const contextValue: InternalTabsContextValue = useMemo(
     () => ({
