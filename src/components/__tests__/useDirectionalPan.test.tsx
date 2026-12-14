@@ -38,7 +38,7 @@ const defaults: DirectionConfig = {
   verticalDistance: 10,
   ratio: 1.4,
 };
-const canPull = jest.fn<boolean, Parameters<CanActivate>>(() => true);
+const canPull = jest.fn<boolean, Parameters<CanActivate>>();
 const canPage = jest.fn<boolean, Parameters<CanActivate>>(() => true);
 const onPagerReject = jest.fn();
 const yieldEarly = jest.fn<boolean, Parameters<YieldEarly>>(() => false);
@@ -55,7 +55,7 @@ function Probe({ config }: { config: DirectionConfig }) {
     onPagerReject,
     yieldEarly
   );
-  const downward = useDirectionalPan('down', config, canPull);
+  const downward = useDirectionalPan('vertical', config, canPull);
   useLayoutEffect(() => {
     pager = horizontal;
     pull = downward;
@@ -116,7 +116,7 @@ function expectWinner(tag: number | null) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  canPull.mockReturnValue(true);
+  canPull.mockImplementation((dy) => dy > 0);
   canPage.mockReturnValue(true);
   yieldEarly.mockReturnValue(false);
   host = document.createElement('div');

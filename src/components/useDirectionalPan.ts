@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   GestureStateManager,
   type usePanGesture,
@@ -8,7 +8,6 @@ import { useSharedValue } from 'react-native-reanimated';
 import {
   resolvePanDirection,
   type DirectionConfig,
-  type PanDirection,
 } from '../utils/gestureDirection';
 
 type PanConfig = NonNullable<Parameters<typeof usePanGesture>[0]>;
@@ -60,35 +59,36 @@ export type YieldEarly = (
  * `CanActivate` and `YieldEarly` for the other two.
  */
 export function useDirectionalPan(
-  direction: 'horizontal' | 'vertical' | 'down',
+  direction: 'horizontal' | 'vertical',
   config: DirectionConfig,
-  canActivate?: CanActivate,
+  canActivate: CanActivate,
   onReject?: () => void,
   yieldEarly?: YieldEarly
 ): DirectionCallbacks {
   const touchStart = useSharedValue<TouchStart | null>(null);
-  const decision = useSharedValue<PanDirection | 'rejected'>('undecided');
+  const decided = useSharedValue(false);
+  const reject = useCallback(
+    (handlerTag: number) => {
+      'worklet';
+      decided.value = true;
+      GestureStateManager.fail(handlerTag);
+      onReject?.();
+    },
+    [decided, onReject]
+  );
 
   return useMemo<DirectionCallbacks>(
     () => ({
       onTouchesDown: (event) => {
         'worklet';
         if (event.allTouches.length !== 1) {
-          // An extra finger must not choose an axis by moving the centroid.
-          // Once active, the pan itself handles pointer changes.
-          //
-          // Fingers that all land at once start a new touch too, which is
-          // turned down the same way. Only one still undecided used to be, and
-          // what was left of the last touch is never undecided, so such a
-          // touch was left waiting until the fingers lifted, and every list
-          // waiting on this recognizer with it.
+          // Reject a multi-finger start or a centroid jump before the axis
+          // locks. An active pan handles additional fingers itself.
           if (
-            decision.value === 'undecided' ||
+            !decided.value ||
             event.changedTouches.length === event.allTouches.length
           ) {
-            decision.value = 'rejected';
-            GestureStateManager.fail(event.handlerTag);
-            onReject?.();
+            reject(event.handlerTag);
           }
           return;
         }
@@ -98,63 +98,49 @@ export function useDirectionalPan(
           x: touch.absoluteX,
           y: touch.absoluteY,
         };
-        decision.value = 'undecided';
+        decided.value = false;
       },
       onTouchesMove: (event) => {
         'worklet';
-        if (decision.value !== 'undecided') return;
+        if (decided.value) return;
         const start = touchStart.value;
         const touch = event.allTouches.find((value) => value.id === start?.id);
-        if (!start || !touch) {
-          decision.value = 'rejected';
-          GestureStateManager.fail(event.handlerTag);
-          onReject?.();
-          return;
-        }
+        if (!start || !touch) return reject(event.handlerTag);
         // Window coordinates remain stable as the header/list moves underneath
         // the finger, including while catching a fling or a scroll-to-top.
+        const dx = touch.absoluteX - start.x;
         const dy = touch.absoluteY - start.y;
-        if (yieldEarly?.(touch.absoluteX - start.x, dy, start.x)) {
-          decision.value = 'vertical';
-          GestureStateManager.fail(event.handlerTag);
-          onReject?.();
-          return;
-        }
-        const next = resolvePanDirection(touch.absoluteX - start.x, dy, config);
+        if (yieldEarly?.(dx, dy, start.x)) return reject(event.handlerTag);
+        const next = resolvePanDirection(dx, dy, config);
         if (next === 'undecided') return;
-        decision.value = next;
-        const matches =
-          direction === 'horizontal'
-            ? next === 'horizontal'
-            : next === 'vertical' && (direction === 'vertical' || dy > 0);
-        // The sideways travel and where the touch started are passed too, for
-        // a pager's canSwipe.
-        if (
-          matches &&
-          (!canActivate || canActivate(dy, touch.absoluteX - start.x, start.x))
-        ) {
+        if (next === direction && canActivate(dy, dx, start.x)) {
+          decided.value = true;
           GestureStateManager.activate(event.handlerTag);
         } else {
-          GestureStateManager.fail(event.handlerTag);
-          onReject?.();
+          reject(event.handlerTag);
         }
       },
       onTouchesUp: (event) => {
         'worklet';
         // Release an undecided tap without starting an animation or refresh.
-        if (decision.value === 'undecided') {
-          decision.value = 'rejected';
-          GestureStateManager.fail(event.handlerTag);
-          onReject?.();
-        }
+        if (!decided.value) reject(event.handlerTag);
       },
       onTouchesCancel: () => {
         'worklet';
-        decision.value = 'rejected';
+        decided.value = true;
         onReject?.();
         // RNGH owns cancellation/finalization of an already active pan.
       },
     }),
-    [canActivate, config, decision, direction, onReject, touchStart, yieldEarly]
+    [
+      canActivate,
+      config,
+      decided,
+      direction,
+      onReject,
+      reject,
+      touchStart,
+      yieldEarly,
+    ]
   );
 }

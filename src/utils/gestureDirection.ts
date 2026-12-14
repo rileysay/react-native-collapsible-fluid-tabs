@@ -1,4 +1,4 @@
-export type PanDirection = 'undecided' | 'horizontal' | 'vertical';
+type PanDirection = 'undecided' | 'horizontal' | 'vertical';
 
 export type DirectionConfig = {
   horizontalDistance: number;
