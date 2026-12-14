@@ -1,7 +1,6 @@
 /// <reference lib="dom" />
 
 import {
-  useCallback,
   useEffect,
   useState,
   type ComponentRef,
@@ -13,6 +12,16 @@ import type { WebWheelScrollOptions } from './useWebWheelScroll';
 
 const WHEEL_DURATION = 140;
 let nextListenerId = 1000000;
+
+// Reanimated removes listeners by numeric ID. Keep that ID with its subscription.
+function subscribeToTabChanges(
+  activeIndex: WebWheelScrollOptions['activeIndex'],
+  stop: () => void
+) {
+  const id = nextListenerId++;
+  activeIndex.addListener(id, stop);
+  return () => activeIndex.removeListener(id);
+}
 
 type WheelRun = {
   index: number;
@@ -80,10 +89,6 @@ export function useWebWheelScroll({
   reduceMotion,
 }: WebWheelScrollOptions): RefCallback<ComponentRef<typeof View>> {
   const [host, setHost] = useState<ComponentRef<typeof View> | null>(null);
-  const ref = useCallback(
-    (node: ComponentRef<typeof View> | null) => setHost(node),
-    []
-  );
 
   useEffect(() => {
     const root = host as unknown as HTMLElement | null;
@@ -224,7 +229,6 @@ export function useWebWheelScroll({
       if (frame === null) frame = win.requestAnimationFrame(tick);
     };
 
-    const listenerId = nextListenerId++;
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         [
@@ -239,14 +243,14 @@ export function useWebWheelScroll({
       )
         stop();
     };
-    activeIndex.addListener(listenerId, stop);
+    const unsubscribe = subscribeToTabChanges(activeIndex, stop);
     root.addEventListener('wheel', onWheel, { passive: false });
     root.addEventListener('pointerdown', stop, true);
     root.addEventListener('touchstart', stop, true);
     root.addEventListener('keydown', onKeyDown, true);
     return () => {
       stop();
-      activeIndex.removeListener(listenerId);
+      unsubscribe();
       root.removeEventListener('wheel', onWheel);
       root.removeEventListener('pointerdown', stop, true);
       root.removeEventListener('touchstart', stop, true);
@@ -263,5 +267,5 @@ export function useWebWheelScroll({
     reduceMotion,
   ]);
 
-  return ref;
+  return setHost;
 }

@@ -23,9 +23,10 @@ function shared<T>(initial: T): SharedValue<T> {
       current = value;
       listeners.forEach((listener) => listener(value));
     },
-    addListener: (id: number, listener: (value: T) => void) =>
-      listeners.set(id, listener),
-    removeListener: (id: number) => listeners.delete(id),
+    addListener: jest.fn((id: number, listener: (value: T) => void) =>
+      listeners.set(id, listener)
+    ),
+    removeListener: jest.fn((id: number) => listeners.delete(id)),
   } as unknown as SharedValue<T>;
 }
 
@@ -315,7 +316,10 @@ it('does not cancel a controller another gesture has taken over', () => {
 it('removes pending frames and listeners on unmount', () => {
   wheel('row-0', 120);
   const host = element('host');
+  const [listenerId] = jest.mocked(options.activeIndex.addListener).mock
+    .calls[0]!;
   act(() => root.render(null));
+  expect(options.activeIndex.removeListener).toHaveBeenCalledWith(listenerId);
   expect(frames.size).toBe(0);
   expect(options.headerScroll.index.value).toBe(-1);
   jest.mocked(options.headerScroll.begin).mockClear();

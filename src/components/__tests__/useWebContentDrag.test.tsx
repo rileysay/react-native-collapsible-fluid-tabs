@@ -88,8 +88,18 @@ function Probe({ value }: { value: WebContentDragOptions }) {
           >
             Editor
           </div>
-          <div data-testid={`slider-${index}`} role="slider" />
-          <div data-testid={`switch-${index}`} role="switch" />
+          <div
+            data-testid={`slider-${index}`}
+            role="slider"
+            aria-label="Volume"
+            aria-valuenow={50}
+          />
+          <div
+            data-testid={`switch-${index}`}
+            role="switch"
+            aria-label="Mute"
+            aria-checked={false}
+          />
           <div data-testid={`nested-${index}`} style={{ overflowY: 'auto' }}>
             <span>Nested list</span>
           </div>
