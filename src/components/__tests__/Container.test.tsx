@@ -258,6 +258,35 @@ it('still slides a swipe when animateTabPress is false', () => {
   expect(withSpring).toHaveBeenCalledTimes(1);
 });
 
+it('ignores a late momentum end from the previous tab while the new one glides', () => {
+  const previous = context.scrollHandlers[1];
+  const next = context.scrollHandlers[2];
+  previous.onMomentumBegin();
+  act(() => tabBar.onTabPress(2));
+  next.onMomentumBegin();
+  previous.onMomentumEnd();
+  expect(context.momentumActive.value).toBe(true);
+  next.onMomentumEnd();
+  expect(context.momentumActive.value).toBe(false);
+});
+
+it.each(['swipe', 'tab press', 'ref'] as const)(
+  'clears outgoing momentum on a %s even if the old list never reports its end',
+  (navigation) => {
+    const previous = context.scrollHandlers[1];
+    previous.onMomentumBegin();
+    expect(context.momentumActive.value).toBe(true);
+    if (navigation === 'swipe') swipe();
+    else if (navigation === 'tab press') act(() => tabBar.onTabPress(2));
+    else act(() => pagerRef.current!.setIndex(2, false));
+
+    expect(context.activeIndex.value).toBe(2);
+    expect(context.momentumActive.value).toBe(false);
+    previous.onMomentumBegin();
+    expect(context.momentumActive.value).toBe(false);
+  }
+);
+
 it.each(['swipe', 'tab press', 'ref'] as const)(
   'aligns shallow pages and preserves deeper offsets on a %s',
   (navigation) => {

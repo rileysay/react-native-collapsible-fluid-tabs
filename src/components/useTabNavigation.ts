@@ -102,6 +102,7 @@ export function useTabNavigation({
   } = motion;
   const {
     syncLists,
+    momentumActive,
     perPageScrollY,
     scrollY,
     scrollToTopIndex,
@@ -154,6 +155,7 @@ export function useTabNavigation({
         isPanning.value = false;
         nativePaging.value = true;
         cancelAnimation(translateX);
+        momentumActive.value = false;
         activeIndex.value = clamped;
         syncLists({ stopMomentumIndex: current });
         scrollY.value = perPageScrollY[clamped]!.value;
@@ -190,6 +192,7 @@ export function useTabNavigation({
       nativePaging,
       pageWidth,
       syncLists,
+      momentumActive,
       scrollY,
       perPageScrollY,
       handleIndexChange,

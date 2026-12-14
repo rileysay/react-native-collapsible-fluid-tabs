@@ -96,9 +96,9 @@ export function usePageScroll(ctx: PageScrollState, i: number) {
     },
     onMomentumEnd: () => {
       'worklet';
-      // Unguarded: only one list can be flinging, and during a page swipe
-      // the end event may arrive after activeIndex already changed.
-      momentumActive.value = false;
+      // A switch clears the outgoing fling. Its native end event may arrive
+      // after the new page has already started a fling of its own.
+      if (activeIndex.value === i) momentumActive.value = false;
     },
   });
   useAnimatedReaction(

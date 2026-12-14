@@ -597,6 +597,7 @@ export function usePagerGestures({
                   tabCount,
                   e.canceled
                 );
+          if (nextIndex !== prevIndex) momentumActive.value = false;
           activeIndex.value = nextIndex;
 
           const target = -nextIndex * w;
