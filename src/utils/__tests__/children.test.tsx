@@ -25,7 +25,11 @@ describe('extractTabs', () => {
       ),
     ]);
 
-    expect(tabs.map((tab) => tab.key)).toEqual(['first', 'second', 'third']);
+    expect(tabs.map((tab) => tab.config.name)).toEqual([
+      'first',
+      'second',
+      'third',
+    ]);
     expect(tabs[1]).toMatchObject({
       config: { label: 'Second' },
       children: 'Second content',

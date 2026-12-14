@@ -10,7 +10,6 @@ import { TabSymbol, type TabConfig, type TabProps } from '../types';
 export interface ExtractedTab {
   config: TabConfig;
   children: ReactNode;
-  key: string;
 }
 
 export function extractTabs(children: ReactNode): ExtractedTab[] {
@@ -42,7 +41,6 @@ export function extractTabs(children: ReactNode): ExtractedTab[] {
       result.push({
         config: { name, icon, label, badge },
         children: tabChildren,
-        key: name,
       });
     });
   visit(children);
