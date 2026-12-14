@@ -13,13 +13,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import {
-  ActivityIndicator,
-  Platform,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import {
   GestureDetector,
   GestureStateManager,
@@ -37,7 +31,6 @@ import Animated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useDerivedValue,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -46,7 +39,6 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { runOnUISync, scheduleOnRN } from 'react-native-worklets';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TabIndexContext, TabsContext } from '../context';
 import { extractTabs, type ExtractedTab } from '../utils/children';
@@ -102,11 +94,8 @@ import {
 } from '../utils/scrollMetrics';
 import { DEFAULT_SPRING, fitSettleSpring } from '../utils/settleSpring';
 import { usePagerHandOff } from './usePagerHandOff';
-
-const DEFAULT_TAB_BAR_HEIGHT = 56;
-// Whether a container asks for the single native header on iOS when the app
-// does not say (see ContainerProps.nativeHeaderScroll).
-const DEFAULT_NATIVE_HEADER_SCROLL = true;
+import { useContainerLayout } from './useContainerLayout';
+import { usePagerMotion } from './usePagerMotion';
 
 // Native pager/pull handlers attach above the page row. iOS chrome lives in
 // each scroll view, or once in the native host with nativeHeaderScroll;
@@ -115,10 +104,6 @@ const DEFAULT_NATIVE_HEADER_SCROLL = true;
 // Web attaches the pager to the stationary viewport and leaves list scrollers
 // without a Native detector so their pointer drags can reach the pager.
 const IS_WEB = Platform.OS === 'web';
-// Default width of the left-edge zone where the tab pan gesture refuses to
-// activate, leaving room for iOS edge-swipe-back / Android gesture-nav. The
-// swipeEdgeMargin prop replaces it.
-const EDGE_SWIPE_MARGIN = 20;
 // iOS and Android let the native ScrollView catch its own momentum, including
 // touches on iOS chrome. Web still needs an explicit stop command.
 const IS_ANDROID = Platform.OS === 'android';
@@ -169,8 +154,7 @@ export const Container = forwardRef<TabsRef, ContainerProps>(
     // Off iOS, or without the native views in the app, the header is drawn
     // as it always has been.
     const singleHeader =
-      (nativeHeaderScroll ?? DEFAULT_NATIVE_HEADER_SCROLL) &&
-      canUseNativeHeaderScroll();
+      (nativeHeaderScroll ?? true) && canUseNativeHeaderScroll();
     // Only an app that sets the prop to true hears that the views are
     // missing. With the default, as in Expo Go, the container falls back
     // without a word.
@@ -1991,108 +1975,6 @@ function useTabNavigation({
   return handleTabPress;
 }
 
-function useContainerMeasurements({
-  pinnedHeaderHeight,
-  topInsetOverride,
-  hasPinnedHeader,
-  hasHeader,
-  estimatedHeaderHeight,
-  minPageContentHeight,
-  screenHeight,
-  topTabBarHeight,
-  swipeBottomBarsHeight,
-  swipeGestureTopInset,
-  swipeEdgeMargin,
-}: {
-  pinnedHeaderHeight: ContainerProps['pinnedHeaderHeight'];
-  topInsetOverride: ContainerProps['topInset'];
-  hasPinnedHeader: boolean;
-  hasHeader: boolean;
-  estimatedHeaderHeight: number;
-  minPageContentHeight: ContainerProps['minPageContentHeight'];
-  screenHeight: number;
-  topTabBarHeight: number;
-  swipeBottomBarsHeight: number;
-  swipeGestureTopInset: ContainerProps['swipeGestureTopInset'];
-  swipeEdgeMargin: number;
-}) {
-  const { top: safeTopInset, bottom: bottomInset } = useSafeAreaInsets();
-  const topInset =
-    topInsetOverride != null && Number.isFinite(topInsetOverride)
-      ? Math.max(0, topInsetOverride)
-      : safeTopInset;
-  const [measuredPinnedTotal, setMeasuredPinnedTotal] = useState(0);
-  const pinnedTotal =
-    pinnedHeaderHeight != null
-      ? pinnedHeaderHeight + topInset
-      : hasPinnedHeader
-        ? Math.max(measuredPinnedTotal, topInset)
-        : topInset;
-  const resolvedPinnedHeaderHeight = Math.max(0, pinnedTotal - topInset);
-  const [lastHeaderHeight, setMeasuredHeaderHeight] = useState(
-    estimatedHeaderHeight
-  );
-  const measuredHeaderHeight = hasHeader ? lastHeaderHeight : 0;
-  const [measuredContainerHeight, setMeasuredContainerHeight] = useState(0);
-  const [measuredContainerWidth, setMeasuredContainerWidth] = useState(0);
-
-  const resolvedMinContentHeight =
-    minPageContentHeight ??
-    (measuredContainerHeight || screenHeight) + measuredHeaderHeight;
-  const resolvedSwipeGestureTopInset =
-    swipeGestureTopInset === 'auto'
-      ? pinnedTotal + topTabBarHeight
-      : Math.max(0, swipeGestureTopInset ?? 0);
-  // A tab bar at the bottom is drawn inside the view the pager's pan is on,
-  // so the pan sees a touch on it. No swipe starts in the strip kept for the
-  // bar: from the bottom edge, the safe area and the room left for bars.
-  const swipeGestureBottomInset =
-    swipeBottomBarsHeight > 0 ? swipeBottomBarsHeight + bottomInset : 0;
-  const availableHeight = measuredContainerHeight || screenHeight;
-  const pagerPanHitSlop = useMemo(() => {
-    const top = Math.min(
-      Math.max(0, availableHeight - 1),
-      resolvedSwipeGestureTopInset
-    );
-    return {
-      ...(swipeEdgeMargin > 0
-        ? {
-            left: -swipeEdgeMargin,
-          }
-        : null),
-      ...(resolvedSwipeGestureTopInset > 0 ? { top: -top } : null),
-      ...(swipeGestureBottomInset > 0
-        ? {
-            bottom: -Math.min(
-              Math.max(0, availableHeight - 1 - top),
-              swipeGestureBottomInset
-            ),
-          }
-        : null),
-    };
-  }, [
-    availableHeight,
-    resolvedSwipeGestureTopInset,
-    swipeGestureBottomInset,
-    swipeEdgeMargin,
-  ]);
-
-  return {
-    topInset,
-    bottomInset,
-    pinnedTotal,
-    resolvedPinnedHeaderHeight,
-    setMeasuredHeaderHeight,
-    setMeasuredContainerHeight,
-    setMeasuredContainerWidth,
-    measuredContainerWidth,
-    setMeasuredPinnedTotal,
-    measuredHeaderHeight,
-    resolvedMinContentHeight,
-    pagerPanHitSlop,
-  };
-}
-
 function useContainerAnimatedStyles({
   scrollY,
   activeIndex,
@@ -2201,47 +2083,13 @@ function useContainerAnimatedStyles({
   return { pullIndicatorStyle, pagerStyle, collapsibleHeaderStyle };
 }
 
-function usePagerOffset({
-  activeIndex,
-  translateX,
-  pageWidth,
-  tabCount,
-}: {
-  activeIndex: SharedValue<number>;
-  translateX: SharedValue<number>;
-  pageWidth: SharedValue<number>;
-  tabCount: number;
-}) {
-  // A derived value, not a value written by a reaction. Reanimated knows what
-  // a derived value outputs and runs whatever reads it afterwards in the same
-  // pass. What a reaction writes it does not know about, so the tab pill and
-  // an app's own tab bar could run a pass behind the swipe.
-  return useDerivedValue(
-    () => {
-      'worklet';
-      if (pageWidth.value <= 0) return activeIndex.value;
-      return Math.max(
-        0,
-        Math.min(-translateX.value / pageWidth.value, tabCount - 1)
-      );
-    },
-    Platform.OS === 'web' ? [tabCount] : undefined
-  );
-}
-
 function ContainerImpl(props: ContainerImplProps) {
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-
   const {
     tabs,
     containerRef,
     renderHeader,
     renderPinnedHeader,
     pinnedHeaderHeight,
-    topInset: topInsetOverride,
-    minHeaderHeight: minHeaderHeightProp,
-    tabBarHeight = DEFAULT_TAB_BAR_HEIGHT,
-    tabBarPosition: tabBarPositionProp,
     initialIndex = 0,
     index: controlledIndex,
     onIndexChange,
@@ -2254,12 +2102,8 @@ function ContainerImpl(props: ContainerImplProps) {
     swipeFailDistance = DEFAULT_SWIPE_FAIL,
     swipeDirectionRatio = DEFAULT_SWIPE_DIRECTION_RATIO,
     headerScrollEnabled = true,
-    swipeGestureTopInset = 'auto',
-    swipeEdgeMargin: swipeEdgeMarginProp,
     canSwipe,
     springConfig,
-    minPageContentHeight,
-    estimatedHeaderHeight = 0,
     lazy = false,
     lazyPreloadDistance = 1,
     pullDownBehavior = 'static',
@@ -2273,90 +2117,49 @@ function ContainerImpl(props: ContainerImplProps) {
     Number.isFinite(lazyPreloadDistance) ? Math.floor(lazyPreloadDistance) : 1
   );
 
-  const minHeaderHeight =
-    minHeaderHeightProp != null && Number.isFinite(minHeaderHeightProp)
-      ? Math.max(0, minHeaderHeightProp)
-      : 0;
-
-  // The tab bar's height is kept above the pages or below them, never both.
-  // At the top it is part of the chrome: the lists' top spacers, the native
-  // chrome and where a swipe may start all count it. At the bottom none of
-  // those do, and it is room the lists leave below their content instead.
-  const tabBarPosition: TabBarPosition =
-    tabBarPositionProp === 'bottom' ? 'bottom' : 'top';
-  const topTabBarHeight = tabBarPosition === 'bottom' ? 0 : tabBarHeight;
-  const bottomTabBarHeight =
-    tabBarPosition === 'bottom' && Number.isFinite(tabBarHeight)
-      ? Math.max(0, tabBarHeight)
-      : 0;
-
-  // The strip at the left edge where a swipe cannot start, and the pager, if
-  // any, in a page of which this one sits, with the page that is.
-  const swipeEdgeMargin =
-    swipeEdgeMarginProp != null && Number.isFinite(swipeEdgeMarginProp)
-      ? Math.max(0, swipeEdgeMarginProp)
-      : EDGE_SWIPE_MARGIN;
   const parentContext = useContext(TabsContext);
-  const pageIndex = useContext(TabIndexContext);
-  const ancestorPans = parentContext?.pagerPans ?? NO_PAGER_PANS;
-  // A bar at the bottom of a pager this one sits in covers the bottom of this
-  // one's pages as well. So its lists leave room for every one of them, and
-  // a bar of its own at the bottom is drawn above them.
-  const outerBottomBarsHeight = parentContext?.bottomBarsHeight ?? 0;
-  const bottomBarsHeight = bottomTabBarHeight + outerBottomBarsHeight;
-  const headerHeight = useSharedValue(renderHeader ? estimatedHeaderHeight : 0);
+  const layout = useContainerLayout(
+    props,
+    parentContext?.bottomBarsHeight ?? 0
+  );
   const {
     topInset,
     bottomInset,
     pinnedTotal,
     resolvedPinnedHeaderHeight,
-    setMeasuredHeaderHeight,
-    setMeasuredContainerHeight,
-    setMeasuredContainerWidth,
-    measuredContainerWidth,
-    setMeasuredPinnedTotal,
     measuredHeaderHeight,
-    resolvedMinContentHeight,
-    pagerPanHitSlop,
-  } = useContainerMeasurements({
-    pinnedHeaderHeight,
-    topInsetOverride,
-    hasPinnedHeader: !!renderPinnedHeader,
-    hasHeader: !!renderHeader,
-    estimatedHeaderHeight,
-    minPageContentHeight,
-    screenHeight,
+    minHeaderHeight: effectiveMinHeaderHeight,
+    headerHeight,
+    tabBarPosition,
+    tabBarHeight,
     topTabBarHeight,
-    // Up to the top of this pager's own bar, if it has one at the bottom:
-    // the bar, and whatever bars of outer pagers it is drawn above.
-    swipeBottomBarsHeight: bottomTabBarHeight > 0 ? bottomBarsHeight : 0,
+    outerBottomBarsHeight,
+    bottomBarsHeight,
+    layoutWidth,
+    resolvedMinContentHeight,
+    handleHeaderHeight,
+    handleContainerLayout,
+    setMeasuredPinnedTotal,
+    pagerPanHitSlop,
     swipeGestureTopInset,
-    swipeEdgeMargin,
-  });
-  const effectiveMinHeaderHeight = Math.min(
-    minHeaderHeight,
-    Math.max(0, measuredHeaderHeight)
-  );
-  useLayoutEffect(() => {
-    // Removing the header must also remove its spacer and collapse range.
-    headerHeight.value = measuredHeaderHeight;
-  }, [headerHeight, measuredHeaderHeight]);
-  const layoutWidth = measuredContainerWidth || screenWidth;
-  const handleContainerLayout = useCallback(
-    (width: number, height: number) => {
-      setMeasuredContainerWidth(width);
-      setMeasuredContainerHeight(height);
-    },
-    [setMeasuredContainerWidth, setMeasuredContainerHeight]
-  );
-
+  } = layout;
+  const motion = usePagerMotion(startIndex, tabCount, layoutWidth);
+  const {
+    activeIndex,
+    translateX,
+    isPanning,
+    nativePaging,
+    reduceMotion,
+    reduceMotionSV,
+    pagerOffset,
+    pagerPosition,
+    pageWidth,
+  } = motion;
+  const pageIndex = useContext(TabIndexContext);
+  const ancestorPans = parentContext?.pagerPans ?? NO_PAGER_PANS;
   const scrollY = useSharedValue(0);
-  const activeIndex = useSharedValue(startIndex);
   const [selectedIndex, setSelectedIndex] = useState(startIndex);
-  const translateX = useSharedValue(-startIndex * layoutWidth);
   const startX = useSharedValue(0);
-  const isPanning = useSharedValue(false);
-  const nativePaging = useSharedValue(false);
   const pillWidth = useSharedValue(0);
   const momentumActive = useSharedValue(false);
   const grabCatch = useSharedValue(false);
@@ -2403,53 +2206,6 @@ function ContainerImpl(props: ContainerImplProps) {
     lazy,
     resolvedLazyPreloadDistance,
     activeIndex,
-  });
-
-  const pageWidth = useSharedValue(layoutWidth);
-  useEffect(() => {
-    const resizePager = () => {
-      'worklet';
-      pageWidth.value = layoutWidth;
-      cancelAnimation(translateX);
-      translateX.value = -activeIndex.value * layoutWidth;
-      // Translation events belong to the previous layout until this finger
-      // lifts. Ignore that gesture instead of jumping back to its old origin.
-      isPanning.value = false;
-      nativePaging.value = false;
-    };
-    if (IS_WEB) resizePager();
-    else runOnUISync(resizePager);
-  }, [
-    layoutWidth,
-    activeIndex,
-    pageWidth,
-    translateX,
-    isPanning,
-    nativePaging,
-  ]);
-
-  const reduceMotion = useReducedMotion();
-  const reduceMotionSV = useSharedValue(reduceMotion);
-  useEffect(() => {
-    reduceMotionSV.value = reduceMotion;
-  }, [reduceMotion, reduceMotionSV]);
-
-  const pagerOffset = usePagerOffset({
-    activeIndex,
-    translateX,
-    pageWidth,
-    tabCount,
-  });
-  // Where the pager is, in pages, without the clamp pagerOffset has, so a page
-  // past the first or last one reads below 0 or above the last. For deciding
-  // which of two pagers, one in a page of the other, a swipe is for: a pager
-  // springing back from past its end is still moving, which the clamped value
-  // hides.
-  const pagerPosition = useDerivedValue(() => {
-    'worklet';
-    return pageWidth.value > 0
-      ? -translateX.value / pageWidth.value
-      : activeIndex.value;
   });
 
   const {
@@ -2621,14 +2377,6 @@ function ContainerImpl(props: ContainerImplProps) {
       ...ancestorPans,
     ],
     [pagerPanGesture.handlerTag, isPanning, ancestorPans]
-  );
-
-  const handleHeaderHeight = useCallback(
-    (nextHeaderHeight: number) => {
-      headerHeight.value = nextHeaderHeight;
-      setMeasuredHeaderHeight(nextHeaderHeight);
-    },
-    [headerHeight, setMeasuredHeaderHeight]
   );
 
   const { pullIndicatorStyle, pagerStyle, collapsibleHeaderStyle } =
