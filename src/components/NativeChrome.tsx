@@ -18,7 +18,7 @@ import Animated, {
 
 import { useTabIndex, useTabsContext } from '../context';
 
-type ChromeValue = {
+export type ChromeValue = {
   chrome: ReactNode;
   width: number;
   pagerTranslateX: SharedValue<number>;
