@@ -204,15 +204,6 @@ export function collapseTranslateY(
   return -Math.min(scrollY, range);
 }
 
-type ScrollOffsetFallback = number | { value: number };
-
-function readFallbackScrollOffset(fallbackScrollY: ScrollOffsetFallback) {
-  'worklet';
-  return typeof fallbackScrollY === 'number'
-    ? fallbackScrollY
-    : fallbackScrollY.value;
-}
-
 /** Header-visible scroll offset. During a programmatic scroll-to-top animation
  *  the native list may emit scroll events unevenly, so header chrome reads the
  *  UI-thread-driven programmatic offset until the list lands at 0.
@@ -224,17 +215,16 @@ export function getHeaderScrollOffset(
   activeIndex: number,
   tabCount: number,
   perPageScrollY: readonly { value: number }[],
-  fallbackScrollY: ScrollOffsetFallback,
+  fallbackScrollY: { value: number },
   scrollToTopIndex: number,
   scrollToTopOffset: number
 ): number {
   'worklet';
-  if (tabCount <= 0) return readFallbackScrollOffset(fallbackScrollY);
+  if (tabCount <= 0) return fallbackScrollY.value;
   const i = clampTabIndex(activeIndex, tabCount);
   if (scrollToTopIndex === i) return scrollToTopOffset;
-  const fallback = readFallbackScrollOffset(fallbackScrollY);
-  const pageY = perPageScrollY[i];
-  const pageOffset = pageY ? pageY.value : fallback;
+  const fallback = fallbackScrollY.value;
+  const pageOffset = perPageScrollY[i]?.value ?? fallback;
   // `<= 1` matches the custom pull's own at-top checks (enable + preserve
   // guards): lists can rest at fractional offsets, which must not mask the
   // negative pull.

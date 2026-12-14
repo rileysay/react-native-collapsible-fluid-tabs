@@ -314,41 +314,53 @@ describe('getHeaderScrollOffset', () => {
   const pages = (...values: number[]) => values.map((value) => ({ value }));
 
   it('returns the active page offset in normal scrolling', () => {
-    expect(getHeaderScrollOffset(1, 3, pages(10, 120, 0), 120, -1, 0)).toBe(
-      120
-    );
+    expect(
+      getHeaderScrollOffset(1, 3, pages(10, 120, 0), { value: 120 }, -1, 0)
+    ).toBe(120);
   });
 
   it('returns the programmatic offset during scroll-to-top on the active tab', () => {
-    expect(getHeaderScrollOffset(1, 3, pages(10, 120, 0), 120, 1, 42)).toBe(42);
+    expect(
+      getHeaderScrollOffset(1, 3, pages(10, 120, 0), { value: 120 }, 1, 42)
+    ).toBe(42);
   });
 
   it('ignores scroll-to-top running on another tab', () => {
-    expect(getHeaderScrollOffset(0, 3, pages(10, 120, 0), 10, 1, 42)).toBe(10);
+    expect(
+      getHeaderScrollOffset(0, 3, pages(10, 120, 0), { value: 10 }, 1, 42)
+    ).toBe(10);
   });
 
   it('prefers a negative fallback while the page rests at the top (custom pull)', () => {
-    expect(getHeaderScrollOffset(0, 3, pages(0, 0, 0), -56, -1, 0)).toBe(-56);
+    expect(
+      getHeaderScrollOffset(0, 3, pages(0, 0, 0), { value: -56 }, -1, 0)
+    ).toBe(-56);
   });
 
   it('prefers a negative fallback when the page rests at a fractional offset', () => {
-    expect(getHeaderScrollOffset(0, 3, pages(0.4, 0, 0), -56, -1, 0)).toBe(-56);
+    expect(
+      getHeaderScrollOffset(0, 3, pages(0.4, 0, 0), { value: -56 }, -1, 0)
+    ).toBe(-56);
   });
 
   it('does not let a negative fallback mask a genuinely scrolled page', () => {
-    expect(getHeaderScrollOffset(0, 3, pages(80, 0, 0), -56, -1, 0)).toBe(80);
+    expect(
+      getHeaderScrollOffset(0, 3, pages(80, 0, 0), { value: -56 }, -1, 0)
+    ).toBe(80);
   });
 
   it('clamps the active index into range', () => {
-    expect(getHeaderScrollOffset(5, 3, pages(0, 0, 90), 90, -1, 0)).toBe(90);
+    expect(
+      getHeaderScrollOffset(5, 3, pages(0, 0, 90), { value: 90 }, -1, 0)
+    ).toBe(90);
   });
 
   it('uses a real page for fractional or invalid indices', () => {
-    expect(getHeaderScrollOffset(0.6, 3, pages(10, 120, 90), 40, -1, 0)).toBe(
-      120
-    );
-    expect(getHeaderScrollOffset(NaN, 3, pages(10, 120, 90), 40, -1, 0)).toBe(
-      10
-    );
+    expect(
+      getHeaderScrollOffset(0.6, 3, pages(10, 120, 90), { value: 40 }, -1, 0)
+    ).toBe(120);
+    expect(
+      getHeaderScrollOffset(NaN, 3, pages(10, 120, 90), { value: 40 }, -1, 0)
+    ).toBe(10);
   });
 });

@@ -1,28 +1,7 @@
-import React, {
-  useCallback,
-  useContext,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
-import {
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-  type LayoutChangeEvent,
-} from 'react-native';
-import {
-  GestureDetector,
-  ScrollView,
-  VirtualGestureDetector,
-  useTapGesture,
-} from 'react-native-gesture-handler';
+import React from 'react';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 import Animated, {
-  Extrapolation,
-  interpolate,
   scrollTo,
   useAnimatedReaction,
   useAnimatedRef,
@@ -30,14 +9,13 @@ import Animated, {
   useDerivedValue,
   useSharedValue,
   useReducedMotion,
-  type DerivedValue,
-  type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { TabsContext } from '../context';
-import { getHeaderCollapseRange, getHeaderScrollOffset } from '../utils/paging';
-import type { TabBarRenderProps, TabConfig } from '../types';
+import { collapseTranslateY, getHeaderScrollOffset } from '../utils/paging';
+import type { TabBarRenderProps } from '../types';
+import { TabButtons, type TabButtonsProps } from './TabButtons';
 
 /** Color overrides for {@link DefaultTabBarProps.colors}. */
 export interface DefaultTabBarColors {
@@ -101,13 +79,7 @@ const DEFAULT_COLORS: Required<DefaultTabBarColors> = {
 // constant so the pill stays aligned if the padding ever changes.
 const PILL_PADDING = 3;
 
-// Tab labels fade from fully opaque (active) to TAB_INACTIVE_OPACITY as the page
-// moves TAB_FADE_DISTANCE (in fractional pages) away from that tab.
-const TAB_INACTIVE_OPACITY = 0.4;
-const TAB_FADE_DISTANCE = 0.5;
 const AnimatedScrollView = Animated.createAnimatedComponent(ScrollView);
-const TabGestureDetector =
-  Platform.OS === 'web' ? GestureDetector : VirtualGestureDetector;
 
 /**
  * Pill tab bar that follows paging and, at the top, header collapse; accepts
@@ -141,23 +113,18 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
   } = props;
 
   const { width: screenWidth } = useWindowDimensions();
-  const [measuredWidth, setMeasuredWidth] = useState<number>();
+  const [measuredWidth, setMeasuredWidth] = React.useState<number>();
   // Nullable on purpose: the default bar can be rendered through a custom
   // renderTabBar wrapper, but the pull relation only exists inside a
   // Tabs.Container.
-  const pullPanGesture = useContext(TabsContext)?.pullPanGesture;
-  const c = { ...DEFAULT_COLORS, ...(colors ?? {}) };
+  const pullPanGesture = React.useContext(TabsContext)?.pullPanGesture;
+  const palette = { ...DEFAULT_COLORS, ...colors };
   const topOffset = pinnedHeaderHeight + topInset;
   const stretch = pullDownBehavior === 'stretch';
   const containerWidth = Math.max(
     0,
     (measuredWidth ?? screenWidth) - sidePadding * 2
   );
-  const fallbackScrollToTopIndex = useSharedValue(-1);
-  const fallbackScrollToTopOffset = useSharedValue(0);
-  const headerScrollToTopIndex = scrollToTopIndex ?? fallbackScrollToTopIndex;
-  const headerScrollToTopOffset =
-    scrollToTopOffset ?? fallbackScrollToTopOffset;
 
   // 'auto': equal-width pill when tabs fit; scrollable content-width pill when
   // equal slices would be narrower than minTabWidth. true/false force the mode.
@@ -168,7 +135,7 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
 
   // Mirror the active page into JS state so each tab can report its
   // accessibilityState. Only fires on whole-page changes, not per frame.
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [selectedIndex, setSelectedIndex] = React.useState(0);
   useAnimatedReaction(
     () => {
       'worklet';
@@ -193,19 +160,11 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
       tabCount,
       perPageScrollY,
       scrollY,
-      headerScrollToTopIndex.value,
-      headerScrollToTopOffset.value
+      scrollToTopIndex?.value ?? -1,
+      scrollToTopOffset?.value ?? 0
     );
     const h = headerHeight.value;
-    const range = getHeaderCollapseRange(h, minHeaderHeight);
-    if (offset < 0) return stretch ? h + Math.abs(offset) : h;
-    if (range <= 0) return h;
-    return interpolate(
-      offset,
-      [0, range],
-      [h, minHeaderHeight],
-      Extrapolation.CLAMP
-    );
+    return h + collapseTranslateY(offset, h, stretch, minHeaderHeight);
   });
   const wrapStyle = useAnimatedStyle(() => {
     'worklet';
@@ -215,10 +174,10 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
   const shared = {
     tabs,
     pagerOffset,
-    activeIndex,
+    containerWidth,
     selectedIndex,
     onTabPress,
-    colors: c,
+    colors: palette,
     pullPanGesture,
   };
 
@@ -234,7 +193,7 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
                 // down to the edge behind it.
                 height: tabBarHeight + bottomInset,
                 paddingBottom: bottomInset,
-                backgroundColor: c.background,
+                backgroundColor: palette.background,
               },
             ]
           : [
@@ -242,47 +201,30 @@ export function DefaultTabBar(props: DefaultTabBarProps) {
               {
                 top: topOffset,
                 height: tabBarHeight,
-                backgroundColor: c.background,
+                backgroundColor: palette.background,
               },
               wrapStyle,
             ]
       }
     >
       {isScrollable ? (
-        <ScrollableBar {...shared} containerWidth={containerWidth} />
+        <ScrollableBar {...shared} activeIndex={activeIndex} />
       ) : (
-        <FitBar
-          {...shared}
-          containerWidth={containerWidth}
-          pillWidth={pillWidth}
-        />
+        <FitBar {...shared} pillWidth={pillWidth} />
       )}
     </Animated.View>
   );
 }
 
-interface BarProps {
-  tabs: TabConfig[];
-  pagerOffset: DerivedValue<number>;
-  activeIndex: SharedValue<number>;
-  selectedIndex: number;
-  onTabPress: (index: number) => void;
-  colors: Required<DefaultTabBarColors>;
-  containerWidth: number;
-  pullPanGesture?: object;
-}
+type BarProps = TabButtonsProps & { containerWidth: number };
 
-/** Equal-width pill bar, used when all tabs fit at `minTabWidth` or wider. */
+/** Equal-width pill bar, used when all tabs fit at minTabWidth or wider. */
 function FitBar({
-  tabs,
-  pagerOffset,
-  selectedIndex,
-  onTabPress,
-  colors: c,
   containerWidth,
   pillWidth,
-  pullPanGesture,
-}: BarProps & { pillWidth: SharedValue<number> }) {
+  ...buttons
+}: BarProps & Pick<TabBarRenderProps, 'pillWidth'>) {
+  const { tabs, pagerOffset, colors } = buttons;
   const tabCount = tabs.length;
   const pillStyle = useAnimatedStyle(() => {
     'worklet';
@@ -308,7 +250,7 @@ function FitBar({
       accessibilityRole="tablist"
       style={[
         styles.pillContainer,
-        { width: containerWidth, backgroundColor: c.trackBackground },
+        { width: containerWidth, backgroundColor: colors.trackBackground },
       ]}
       onLayout={(e) => {
         pillWidth.value =
@@ -318,48 +260,32 @@ function FitBar({
       <Animated.View
         style={[
           styles.pill,
-          { backgroundColor: c.pillBackground },
+          { backgroundColor: colors.pillBackground },
           pillWidthStyle,
           pillStyle,
         ]}
       />
-      {tabs.map((tab, index) => (
-        <TabButton
-          key={tab.name}
-          index={index}
-          tab={tab}
-          pagerOffset={pagerOffset}
-          iconTint={c.iconTint}
-          labelColor={c.labelColor}
-          badgeBackground={c.badgeBackground}
-          badgeText={c.badgeText}
-          selected={index === selectedIndex}
-          onTabPress={onTabPress}
-          pullPanGesture={pullPanGesture}
-        />
-      ))}
+      <TabButtons {...buttons} />
     </View>
   );
 }
 
+type TabLayout = { x: number; width: number };
+
 /** Content-width, horizontally scrollable pill bar for many/long tabs. */
 function ScrollableBar({
-  tabs,
-  pagerOffset,
   activeIndex,
-  selectedIndex,
-  onTabPress,
-  colors: c,
   containerWidth,
-  pullPanGesture,
-}: BarProps) {
+  ...buttons
+}: BarProps & Pick<TabBarRenderProps, 'activeIndex'>) {
+  const { tabs, pagerOffset, colors, pullPanGesture } = buttons;
   const tabCount = tabs.length;
   const scrollRef = useAnimatedRef<ScrollView>();
   const reduceMotion = useReducedMotion();
   // Measured { x, width } for each tab, in content coordinates — drives the
   // variable-width pill and the auto-scroll centering.
-  const tabLayouts = useSharedValue<{ x: number; width: number }[]>([]);
-  const layoutsRef = useRef<{ x: number; width: number }[]>([]);
+  const tabLayouts = useSharedValue<TabLayout[]>([]);
+  const layoutsRef = React.useRef<TabLayout[]>([]);
 
   const setLayout = (index: number, x: number, width: number) => {
     layoutsRef.current[index] = { x, width };
@@ -384,7 +310,6 @@ function ScrollableBar({
       opacity: 1,
       width: a.width + (b.width - a.width) * f,
       transform: [{ translateX: a.x + (b.x - a.x) * f }],
-      backgroundColor: c.pillBackground,
     };
   });
 
@@ -415,161 +340,25 @@ function ScrollableBar({
     <AnimatedScrollView
       ref={scrollRef}
       horizontal
-      requireToFail={pullPanGesture as never}
+      requireToFail={pullPanGesture}
       showsHorizontalScrollIndicator={false}
       accessibilityRole="tablist"
       style={[
         styles.scrollBar,
-        { maxWidth: containerWidth, backgroundColor: c.trackBackground },
+        { maxWidth: containerWidth, backgroundColor: colors.trackBackground },
       ]}
       contentContainerStyle={styles.scrollContent}
     >
-      <Animated.View style={[styles.pill, pillStyle]} />
-      {tabs.map((tab, index) => (
-        <TabButton
-          key={tab.name}
-          index={index}
-          tab={tab}
-          pagerOffset={pagerOffset}
-          iconTint={c.iconTint}
-          labelColor={c.labelColor}
-          badgeBackground={c.badgeBackground}
-          badgeText={c.badgeText}
-          selected={index === selectedIndex}
-          onTabPress={onTabPress}
-          onMeasure={setLayout}
-          pullPanGesture={pullPanGesture}
-        />
-      ))}
+      <Animated.View
+        style={[
+          styles.pill,
+          { backgroundColor: colors.pillBackground },
+          pillStyle,
+        ]}
+      />
+      <TabButtons {...buttons} onMeasure={setLayout} />
     </AnimatedScrollView>
   );
-}
-
-interface TabButtonProps {
-  index: number;
-  tab: TabConfig;
-  pagerOffset: DerivedValue<number> | SharedValue<number>;
-  iconTint: string;
-  labelColor: string;
-  badgeBackground: string;
-  badgeText: string;
-  selected: boolean;
-  onTabPress: (index: number) => void;
-  /** When provided, the button reports its layout and uses content width. */
-  onMeasure?: (index: number, x: number, width: number) => void;
-  pullPanGesture?: object;
-}
-
-function TabButton({
-  index,
-  tab,
-  pagerOffset,
-  iconTint,
-  labelColor,
-  badgeBackground,
-  badgeText,
-  selected,
-  onTabPress,
-  onMeasure,
-  pullPanGesture,
-}: TabButtonProps) {
-  const onPress = useCallback(() => onTabPress(index), [index, onTabPress]);
-  const label = tab.label || (tab.icon == null ? tab.name : undefined);
-  const animStyle = useAnimatedStyle(() => {
-    'worklet';
-    const distance = Math.abs(pagerOffset.value - index);
-    const opacity =
-      distance < TAB_FADE_DISTANCE
-        ? interpolate(
-            distance,
-            [0, TAB_FADE_DISTANCE],
-            [1, TAB_INACTIVE_OPACITY],
-            Extrapolation.CLAMP
-          )
-        : TAB_INACTIVE_OPACITY;
-    return { opacity };
-  });
-
-  // A stationary release selects the tab. A vertical drag owns the entire
-  // touch once it activates, including reversals; it must not also tap a tab.
-  const tap = useTapGesture(
-    useMemo(
-      () => ({
-        requireToFail: pullPanGesture ? [pullPanGesture as never] : undefined,
-        onActivate: () => {
-          'worklet';
-          scheduleOnRN(onPress);
-        },
-      }),
-      [onPress, pullPanGesture]
-    )
-  );
-
-  const handleLayout = onMeasure
-    ? (e: LayoutChangeEvent) => {
-        const { x, width } = e.nativeEvent.layout;
-        onMeasure(index, x, width);
-      }
-    : undefined;
-
-  return (
-    <TabGestureDetector gesture={tap}>
-      <View
-        style={onMeasure ? styles.tabButtonScroll : styles.tabButton}
-        onLayout={handleLayout}
-        accessible
-        focusable={Platform.OS === 'web'}
-        accessibilityRole="tab"
-        accessibilityState={{ selected }}
-        aria-selected={selected}
-        accessibilityLabel={tab.label || tab.name}
-        accessibilityActions={[{ name: 'activate' }]}
-        onAccessibilityTap={onPress}
-        onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === 'activate') onPress();
-        }}
-      >
-        <Animated.View style={[styles.tabButtonInner, animStyle]}>
-          {renderIcon(tab.icon, iconTint)}
-          {label ? (
-            <Text
-              style={[styles.label, { color: labelColor }]}
-              numberOfLines={1}
-            >
-              {label}
-            </Text>
-          ) : null}
-          {tab.badge != null && tab.badge !== false ? (
-            tab.badge === true ? (
-              <View
-                style={[styles.badgeDot, { backgroundColor: badgeBackground }]}
-              />
-            ) : (
-              <View
-                style={[styles.badge, { backgroundColor: badgeBackground }]}
-              >
-                <Text style={[styles.badgeLabel, { color: badgeText }]}>
-                  {String(tab.badge)}
-                </Text>
-              </View>
-            )
-          ) : null}
-        </Animated.View>
-      </View>
-    </TabGestureDetector>
-  );
-}
-
-function renderIcon(icon: ReactNode, tintColor: string): ReactNode {
-  if (icon == null) return null;
-  if (React.isValidElement(icon)) {
-    // Pass tintColor down for consumers who want it via cloneElement.
-    return React.cloneElement(
-      icon as React.ReactElement<{ tintColor?: string; color?: string }>,
-      { tintColor, color: tintColor }
-    );
-  }
-  return icon;
 }
 
 const styles = StyleSheet.create({
@@ -607,45 +396,5 @@ const styles = StyleSheet.create({
     // CSS box shadow (new-architecture RN + react-native-web) renders on both
     // platforms — the old shadow* keys were iOS-only, leaving Android flat.
     boxShadow: '0 1px 4px rgba(0, 0, 0, 0.1)',
-  },
-  tabButton: {
-    flex: 1,
-    minHeight: 48,
-    paddingVertical: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabButtonScroll: {
-    minHeight: 48,
-    paddingVertical: 8,
-    paddingHorizontal: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabButtonInner: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 6,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  badge: {
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    paddingHorizontal: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  badgeDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
   },
 });

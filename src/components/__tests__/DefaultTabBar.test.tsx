@@ -3,7 +3,9 @@
 
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
+  useAnimatedReaction,
   type DerivedValue,
   type SharedValue,
 } from 'react-native-reanimated';
@@ -14,7 +16,7 @@ jest.mock('react-native', () => ({
   Platform: { OS: 'ios' },
   StyleSheet: { create: (styles: unknown) => styles },
   Text: ({ children }: { children?: ReactNode }) => children,
-  View: ({ children }: { children?: ReactNode }) => children,
+  View: jest.fn(({ children }: { children?: ReactNode }) => children),
   useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 jest.mock('react-native-gesture-handler', () => ({
@@ -60,7 +62,9 @@ jest.mock('react-native-reanimated', () => {
     useReducedMotion: () => false,
   };
 });
-jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (value: number) => void, value: number) => fn(value),
+}));
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -77,6 +81,9 @@ type Bar = {
   pagerOffset: number;
   pillWidth: number;
   colors: DefaultTabBarProps['colors'];
+  tabs: DefaultTabBarProps['tabs'];
+  scrollable: boolean;
+  onTabPress: DefaultTabBarProps['onTabPress'];
   /** Where the container draws the bar, and the safe-area inset under it. */
   position: DefaultTabBarProps['tabBarPosition'];
   bottomInset: number;
@@ -96,15 +103,21 @@ function render(bar: Partial<Bar> = {}) {
     stretch = false,
     pagerOffset = 1,
     pillWidth = 90,
+    tabs = ['feed', 'grid', 'about', 'flash'].map((name) => ({ name })),
+    scrollable,
+    onTabPress = jest.fn(),
     colors,
     position,
     bottomInset,
   } = bar;
   jest.mocked(Animated.View).mockClear();
+  jest.mocked(View).mockClear();
+  jest.mocked(useAnimatedReaction).mockClear();
   act(() => {
     root.render(
       <DefaultTabBar
-        tabs={['feed', 'grid', 'about', 'flash'].map((name) => ({ name }))}
+        tabs={tabs}
+        scrollable={scrollable}
         tabCount={4}
         // An overscroll is only ever in scrollY: the list itself stays at 0.
         scrollY={shared(scroll)}
@@ -118,7 +131,7 @@ function render(bar: Partial<Bar> = {}) {
         topInset={24}
         minHeaderHeight={min}
         pullDownBehavior={stretch ? 'stretch' : 'static'}
-        onTabPress={jest.fn()}
+        onTabPress={onTabPress}
         colors={colors}
         tabBarPosition={position}
         bottomInset={bottomInset}
@@ -160,6 +173,13 @@ function barY() {
 
 const pill = () => styleOf((style) => style.length === 4);
 
+function tabButtons() {
+  return jest
+    .mocked(View)
+    .mock.calls.map(([props]) => props)
+    .filter((props) => props.accessibilityRole === 'tab');
+}
+
 beforeEach(() => {
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -169,6 +189,76 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+});
+
+it.each([false, true])(
+  'preserves tab content, selection and accessible presses with scrollable=%s',
+  (scrollable) => {
+    const onTabPress = jest.fn();
+    const Icon = jest.fn((_props: { color?: string; tintColor?: string }) => (
+      <span>Icon</span>
+    ));
+    render({
+      scrollable,
+      onTabPress,
+      colors: { iconTint: '#345678' },
+      tabs: [
+        { name: 'feed', label: 'Posts', badge: 0 },
+        { name: 'grid', icon: <Icon />, badge: true },
+        { name: 'about', badge: false },
+        { name: 'flash', badge: 'New' },
+      ],
+    });
+    expect(host.textContent).toBe('Posts0IconaboutflashNew');
+    expect(Icon.mock.calls[0]?.[0]).toMatchObject({
+      color: '#345678',
+      tintColor: '#345678',
+    });
+
+    // Apply the initial selection reaction as the UI runtime would on mount.
+    const [read, select] = jest.mocked(useAnimatedReaction).mock.calls[0]!;
+    jest.mocked(View).mockClear();
+    act(() => select(read(), null));
+    const buttons = tabButtons();
+    expect(buttons.map((button) => button.accessibilityLabel)).toEqual([
+      'Posts',
+      'grid',
+      'about',
+      'flash',
+    ]);
+    expect(
+      buttons.map((button) => button.accessibilityState?.selected)
+    ).toEqual([false, true, false, false]);
+    buttons[2]?.onAccessibilityTap?.();
+    expect(onTabPress).toHaveBeenCalledWith(2);
+  }
+);
+
+it('interpolates measured scrollable tabs and keeps the pill color out of the worklet', () => {
+  render({
+    scrollable: true,
+    pagerOffset: 1.5,
+    colors: { pillBackground: '#112233' },
+  });
+  const [, color, motion] = styleOf(
+    ([base]) => typeof base === 'object' && base !== null && 'boxShadow' in base
+  );
+  expect(color).toEqual({ backgroundColor: '#112233' });
+  expect(workedOut(motion)).toMatchObject({ opacity: 0 });
+
+  const widths = [60, 80, 120, 100];
+  let x = 3;
+  tabButtons().forEach(({ onLayout }, index) => {
+    const width = widths[index]!;
+    onLayout?.({ nativeEvent: { layout: { x, width } } } as LayoutChangeEvent);
+    x += width;
+  });
+  // Halfway from the second tab at x=63 to the third at x=143.
+  expect(workedOut(motion)).toEqual({
+    opacity: 1,
+    width: 100,
+    transform: [{ translateX: 103 }],
+  });
 });
 
 describe('where the bar sits under the header', () => {

@@ -52,9 +52,7 @@ export function useCollapsibleHeader(): CollapsibleHeader {
 
   const collapseProgress = useDerivedValue(() => {
     'worklet';
-    const h = headerHeight.value;
-    if (h <= 0) return 0;
-    const range = getHeaderCollapseRange(h, minHeaderHeight);
+    const range = getHeaderCollapseRange(headerHeight.value, minHeaderHeight);
     if (range <= 0) return 0;
     const offset = getHeaderScrollOffset(
       activeIndex.value,
