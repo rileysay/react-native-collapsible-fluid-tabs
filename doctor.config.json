@@ -17,52 +17,68 @@
       {
         "files": ["src/components/Container.tsx"],
         "rules": [
-          // Hook loops are keyed on tab count and the outer Container remounts
-          // ContainerImpl whenever ordered tab identities change, so hook order is stable for
-          // the lifetime of every mount (documented in the component).
+          // Context retains stable per-page refs and native handler tags.
+          "react-doctor/exhaustive-deps"
+        ]
+      },
+      {
+        "files": [
+          "src/components/useNativeListGestures.ts",
+          "src/components/usePagerListState.ts"
+        ],
+        "rules": [
+          // Container remounts the pager whenever ordered tab identities change.
+          // Per-page hook counts, shared values and refs are stable until then.
           "react-doctor/rules-of-hooks",
+          "react-doctor/exhaustive-deps"
+        ]
+      },
+      {
+        "files": ["src/components/useContainerLayout.ts"],
+        "rules": [
           // Header measurement (onLayout -> state with an estimated fallback)
           // is RN layout plumbing, not derivable during render.
           "react-doctor/no-derived-state",
           "react-doctor/no-chain-state-updates",
-          "react-doctor/no-event-handler",
+          "react-doctor/no-event-handler"
+        ]
+      },
+      {
+        "files": ["src/components/useTabNavigation.ts"],
+        "rules": [
+          // Controlled index changes navigate without echoing onIndexChange.
+          "react-doctor/no-pass-data-to-parent"
+        ]
+      },
+      {
+        "files": ["src/components/ContainerSlots.tsx"],
+        "rules": [
           // pinnedHeader's `elevation` is Android z-ordering, not a shadow —
           // converting it to boxShadow would break stacking.
           "react-doctor/rn-no-legacy-shadow-styles",
-          "react-doctor/rn-style-prefer-boxshadow",
-          // Deps deliberately narrowed: reanimated shared values, animated
-          // refs, and worklet callbacks are stable for a given tabCount.
-          "react-doctor/exhaustive-deps",
-          // Controlled `index` prop sync calls goToIndex(..., notify=false),
-          // so it does not echo onIndexChange back to the parent.
-          "react-doctor/no-pass-data-to-parent",
+          "react-doctor/rn-style-prefer-boxshadow"
+        ]
+      },
+      {
+        "files": ["src/components/ContainerContent.tsx"],
+        "rules": [
           // renderHeader/renderPinnedHeader/renderTabBar are render props —
           // the library's public API shape.
           "react-doctor/no-render-in-render"
         ]
       },
       {
-        "files": [
-          "src/components/FlatList.tsx",
-          "src/components/LegendList.tsx",
-          "src/components/FlashList.tsx",
-          "src/components/ScrollView.tsx"
-        ],
+        "files": ["src/components/useTabScroll.tsx"],
         "rules": [
-          // Native scroll bridge callbacks capture refs/shared values whose
-          // identities remain stable for the mounted tab.
-          "react-doctor/exhaustive-deps",
-          // The memoized JSX is used by the early-return (web) path too, so
-          // it is not wasted work on bailout.
-          "react-doctor/rerender-memo-before-early-return",
           // renderListComponent unwraps the user's ListHeader/FooterComponent prop
           // (component-or-element), mirroring how RN lists consume it.
-          "react-doctor/no-render-in-render",
-          // LegendList's native bridge registers a Reanimated event handler
-          // with animatedRef.observe; this is native event subscription
-          // plumbing, not data being passed back to a React parent.
-          "react-doctor/no-pass-data-to-parent",
-          // FlashScroll is memoized on [nativeGesture, listRef]; its identity
+          "react-doctor/no-render-in-render"
+        ]
+      },
+      {
+        "files": ["src/components/FlashList.tsx"],
+        "rules": [
+          // FlashScroll is memoized on [nativeGesture, trackedRef]. Its identity
           // is stable per mount. It cannot move to module scope because
           // FlashList's renderScrollComponent API provides no way to thread
           // those values through as props.
